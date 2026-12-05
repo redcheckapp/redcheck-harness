@@ -63,7 +63,7 @@ Same mechanism, different configuration:
 
 ## Roadmap (iterative)
 
-- [ ] **0. Hand-written mini loop** — ~100 lines to see what a harness is: call the model, run tools, return results. For learning only.
+- [x] **0. Hand-written mini loop** — `learn/agent_loop/`: the loop, read-only tools and a scripted stand-in model, to see what a harness is. For learning only; we don't connect a real model to it, since in practice we plug into existing harnesses. Run `python3 -m learn.agent_loop.demo`.
 - [ ] **1. Formats** — spec and contract schemas, plus a validator.
 - [ ] **2. The gate** — a `PreToolUse` hook that enforces the contract (Claude Code adapter).
 - [ ] **3. Evidence** — a log of every gate decision.
@@ -79,4 +79,6 @@ Same mechanism, different configuration:
 
 ## Requirements
 
-Python 3.10+ with no external dependencies (except the model provider's SDK in iteration 0).
+Python 3.10+ with no external dependencies.
+
+Run the tests from the repo root: `python3 -m unittest discover -s tests -t .`

@@ -6,7 +6,7 @@ Agent-agnostic harness for RedCheck (specs + contracts enforced outside the mode
 
 - Everything in the repo is written **in English**: code, comments, docs, commit messages.
 - This is a **learning project**: it is built iteratively and by hand with the user. Move forward one roadmap iteration at a time, explaining why each piece exists before writing it. Don't jump ahead or generate code all at once.
-- The core is **Python 3.10+ using only the standard library**. No dependencies unless explicitly agreed (planned exception: the model provider's SDK in iteration 0).
+- The core is **Python 3.10+ using only the standard library**. No dependencies unless explicitly agreed.
 - Anything specific to a harness (Claude Code, Codex, OpenCode…) goes in `adapters/`, never in the core.
 - The gate fails closed: on any error or ambiguity, it denies.
 - The agent can never approve or widen its own contracts.
