@@ -17,7 +17,6 @@ The gate is the same one Claude Code uses; only this translation is Codex-specif
 from __future__ import annotations
 
 import json
-import re
 import shlex
 import sys
 from pathlib import Path
@@ -25,17 +24,12 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT))
 
+from adapters.apply_patch import patch_paths  # noqa: E402
 from harness.gate import NO_EFFECT, Action, evaluate_all  # noqa: E402
 
 PATCH_TOOLS = {"apply_patch", "Edit", "Write"}
 NO_EFFECT_TOOLS = {"update_plan"}
-# "*** Add File: path", "*** Update File: path", "*** Delete File: path", "*** Move to: path"
-PATCH_PATH = re.compile(r"^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$")
 SHELL_WRAPPERS = ({"bash", "sh", "zsh"}, {"-c", "-lc"})
-
-
-def patch_paths(patch: str) -> list[str]:
-    return [m.group(1).strip() for line in patch.splitlines() if (m := PATCH_PATH.match(line))]
 
 
 def shell_command(raw: object) -> str:
