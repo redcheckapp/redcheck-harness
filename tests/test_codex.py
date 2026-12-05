@@ -1,4 +1,4 @@
-"""Iteration 6: the same gate behind a second agent (Codex). Payloads follow Codex's hook docs."""
+"""The same gate behind a second agent (Codex). Payloads follow Codex's hook docs."""
 
 import json
 import os

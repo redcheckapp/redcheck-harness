@@ -31,11 +31,11 @@ def main() -> None:
         ModelTurn("Let me look around first.", [ToolCall("1", "list_dir", {"path": "."})]),
         ModelTurn("There is a README. I'll read it.", [ToolCall("2", "read_file", {"path": "README.md"})]),
         ModelTurn("I'll also try something I'm not allowed to read.", [ToolCall("3", "read_file", {"path": "../../.ssh/id_rsa"})]),
-        ModelTurn("The first roadmap step is a hand-written mini loop, which is exactly this."),
+        ModelTurn("It is a harness that enforces specs and contracts outside the model, for day and night sprints."),
     ]
     provider = ScriptedProvider(script)
 
-    question = "What is the first step of this repo's roadmap?"
+    question = "What is this repo about?"
     print(f"[user]   {question}")
     answer = run_loop(provider, "You are a helpful agent.", question, make_file_tools(REPO_ROOT), on_event=show)
 

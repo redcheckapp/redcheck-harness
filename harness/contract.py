@@ -1,7 +1,7 @@
 """Contract format and validator.
 
 A spec says what is expected. A contract says what is authorized to happen,
-within which limits and until when. The gate (iteration 2) will read contracts
+within which limits and until when. The gate only reads contracts
 that passed this validator, so the validator is strict on purpose:
 
 - Anything ambiguous is rejected, never interpreted in good faith.

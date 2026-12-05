@@ -1,4 +1,4 @@
-"""Iteration 5: the night loop, driven by fake agents in a throwaway git repo."""
+"""The night loop, driven by fake agents in a throwaway git repo."""
 
 import json
 import os

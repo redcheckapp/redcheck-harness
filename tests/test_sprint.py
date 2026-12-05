@@ -1,4 +1,4 @@
-"""Iteration 4: the tools that close the loop of a day sprint (connect, check)."""
+"""The tools that close the loop of a day sprint (connect, check)."""
 
 import contextlib
 import io

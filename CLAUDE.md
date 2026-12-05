@@ -1,11 +1,11 @@
 # redcheck-harness
 
-Agent-agnostic harness for RedCheck (specs + contracts enforced outside the model, day and night sprints). See `README.md` for the map and the roadmap.
+Agent-agnostic harness for RedCheck (specs + contracts enforced outside the model, day and night sprints). See `README.md` for the overview.
 
 ## How we work in this repo
 
 - Everything in the repo is written **in English**: code, comments, docs, commit messages.
-- This is a **learning project**: it is built iteratively and by hand with the user. Move forward one roadmap iteration at a time, explaining why each piece exists before writing it. Don't jump ahead or generate code all at once.
+- This is a **learning project**: the user is learning how a harness works. Explain why each piece exists before writing it, and move one step at a time.
 - The core is **Python 3.10+ using only the standard library**. No dependencies unless explicitly agreed.
 - Anything specific to a harness (Claude Code, Codex, OpenCode…) goes in `adapters/`, never in the core.
 - The gate fails closed: on any error or ambiguity, it denies.
