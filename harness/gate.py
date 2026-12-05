@@ -5,17 +5,22 @@ harness adapter translates its own tool calls into Actions, so the same gate
 works for Claude Code, Codex or anything else.
 
 Rules:
-- Without a valid, current contract, only reading is allowed.
+- Without a valid, current contract, only reading is allowed, plus writing
+  contract drafts in the drafts folder (a person reviews and activates them).
 - With one, every effect must be granted, writes must stay inside scope.write,
   and commands must be listed in the contract.
-- scope.forbidden and well-known secret paths can never be touched, not even read.
-- The harness state (where contracts live) can never be written by the agent.
+- scope.forbidden and well-known secret paths can never be touched, not even
+  read, and not even as an argument of an allowed command.
+- Protected paths can never be written, whatever the contract says: the harness
+  state, the harness's own code and the agent's configuration (hooks, MCP).
 - Unknown tools are denied. The adapter denies too if the gate itself fails.
 """
 
 from __future__ import annotations
 
 import os
+import re
+import shlex
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from fnmatch import fnmatch
@@ -25,10 +30,19 @@ from .contract import EFFECTS, SHELL_METACHARACTERS, Contract, ContractError, lo
 
 NO_EFFECT = "none"  # tools that only talk to the person or plan (no effect on the world)
 
+HARNESS_CODE = Path(__file__).resolve().parents[1]  # this redcheck-harness checkout
+EXAMPLE_CONTRACT = HARNESS_CODE / "examples" / "contract-day.json"
+
 SECRET_PATTERNS = (
     "*/.ssh/*", "*/.gnupg/*", "*/.aws/*", "*/.azure/*", "*/.config/gh/*",
     "*/.env", "*/.env.*", "*.pem", "*.key", "*id_rsa*", "*id_ed25519*",
 )
+# The agent's own configuration: editing it could switch the gate off.
+AGENT_CONFIG_PATTERNS = (
+    "*/.claude/settings.json", "*/.claude/settings.local.json", "*/.claude.json", "*/.mcp.json",
+)
+# Shell wildcards expand into file names the gate never sees.
+WILDCARDS = re.compile(r"[*?\[\]{}]")
 
 
 @dataclass(frozen=True)
@@ -57,6 +71,10 @@ def active_contract_path() -> Path:
     return state_dir() / "active.json"
 
 
+def drafts_dir() -> Path:
+    return state_dir() / "drafts"
+
+
 def load_active_contract(now: datetime) -> tuple[Contract | None, str]:
     """Return the active contract, or None plus the reason there isn't a usable one."""
     path = active_contract_path()
@@ -73,8 +91,40 @@ def _inside(path: Path, root: Path) -> bool:
     return path == root or path.is_relative_to(root)
 
 
-def _matches(relative: str, patterns: tuple[str, ...]) -> str | None:
-    return next((p for p in patterns if fnmatch(relative, p)), None)
+def _matches(text: str, patterns: tuple[str, ...]) -> str | None:
+    return next((p for p in patterns if fnmatch(text, p)), None)
+
+
+def _is_draft(path: Path) -> bool:
+    return path.parent == drafts_dir() and path.suffix == ".json"
+
+
+def _secret(path: Path) -> str | None:
+    pattern = _matches(str(path), SECRET_PATTERNS)
+    return f"'{path}' looks like a secret ({pattern}); the harness never lets an agent touch it." if pattern else None
+
+
+def _protected(path: Path) -> str | None:
+    """Paths no contract can open for writing."""
+    if _inside(path, state_dir()):
+        return ("The harness state (contracts, evidence) can never be written by the agent; "
+                f"only contract drafts, as {drafts_dir()}/<id>.json.")
+    if _inside(path, HARNESS_CODE):
+        return "The harness's own code can never be changed by the agent it governs."
+    pattern = _matches(str(path), AGENT_CONFIG_PATTERNS)
+    if pattern:
+        return f"'{path.name}' configures the agent itself (hooks, MCP servers); the agent can never change it."
+    return None
+
+
+def _forbidden(path: Path, contract: Contract | None) -> str | None:
+    if contract is None:
+        return None
+    root = Path(contract.scope.root).resolve()
+    if not _inside(path, root):
+        return None
+    pattern = _matches(path.relative_to(root).as_posix(), contract.scope.forbidden)
+    return f"'{path}' is forbidden by {contract.id} ({pattern})." if pattern else None
 
 
 def _allowed_command(command: str, allowed: tuple[str, ...]) -> bool:
@@ -82,8 +132,34 @@ def _allowed_command(command: str, allowed: tuple[str, ...]) -> bool:
     return any(command == a or command.startswith(a + " ") for a in allowed)
 
 
+def _check_arguments(command: str, cwd: Path, contract: Contract) -> str | None:
+    """An allowed command must not point at secrets, forbidden or protected paths."""
+    try:
+        words = shlex.split(command)
+    except ValueError as exc:
+        return f"The command's quoting can't be parsed ({exc}), so it is not run."
+    for word in words[1:]:
+        if WILDCARDS.search(word):
+            return (f"'{word}' has wildcards (* ? [ ] {{ }}), which the shell turns into file names "
+                    "the gate never sees. Name each file explicitly.")
+        value = word.split("=", 1)[1] if word.startswith("-") and "=" in word else word
+        if not value or value.startswith("-"):
+            continue
+        path = (cwd / Path(value).expanduser()).resolve()
+        problem = _secret(path) or _forbidden(path, contract) or _protected(path)
+        if problem:
+            return f"The argument '{word}' points at a path the agent can't touch. {problem}"
+    return None
+
+
 def deny(reason: str) -> Decision:
     return Decision(False, reason)
+
+
+def _no_contract_hint(why: str, effect: str) -> str:
+    return (f"Only reading is allowed because {why}. To {effect}, write a contract draft as "
+            f"{drafts_dir()}/<id>.json (same format as {EXAMPLE_CONTRACT}) and ask the person "
+            "to review and activate it.")
 
 
 def decide(action: Action, contract: Contract | None, now: datetime, why_no_contract: str = "") -> Decision:
@@ -96,38 +172,40 @@ def decide(action: Action, contract: Contract | None, now: datetime, why_no_cont
 
     path = Path(action.path).resolve() if action.path else None
     if path is not None:
-        secret = _matches(str(path), SECRET_PATTERNS)
+        secret = _secret(path)
         if secret:
-            return deny(f"'{path}' looks like a secret ({secret}); the harness never lets an agent touch it.")
-        if action.effect == "write" and _inside(path, state_dir()):
-            return deny("The harness state (contracts, evidence) can never be written by the agent. "
-                        "Contracts are written and activated by a person.")
-
-    root = Path(contract.scope.root).resolve() if contract else None
+            return deny(secret)
+        if action.effect == "write":
+            if _is_draft(path):
+                return Decision(True, "contract drafts are a free zone; a person activates them")
+            protected = _protected(path)
+            if protected:
+                return deny(protected)
 
     if action.effect == "read":
-        if contract and path is not None and _inside(path, root):
-            forbidden = _matches(path.relative_to(root).as_posix(), contract.scope.forbidden)
-            if forbidden:
-                return deny(f"'{path}' is forbidden by {contract.id} ({forbidden}), even for reading.")
+        forbidden = _forbidden(path, contract) if path is not None else None
+        if forbidden:
+            return deny(forbidden[:-1] + ", even for reading.")
         return Decision(True, "reading is allowed")
 
     if contract is None:
-        return deny(f"Only reading is allowed because {why_no_contract}. "
-                    f"To {action.effect}, propose a contract and ask the person to activate it.")
+        return deny(_no_contract_hint(why_no_contract, action.effect))
     if now < contract.limits.starts_at:
         return deny(f"{contract.id} only starts at {contract.limits.starts_at.isoformat()}. Wait until then.")
     if action.effect not in contract.authority.effects:
-        return deny(f"{contract.id} does not grant the '{action.effect}' effect. If it is needed, "
-                    "stop and propose an amendment to the person; do not look for a way around it.")
+        return deny(f"{contract.id} does not grant the '{action.effect}' effect. If it is needed, stop and "
+                    f"write the next version of the contract as a draft in {drafts_dir()}/ for the person "
+                    "to review; do not look for a way around it.")
+
+    root = Path(contract.scope.root).resolve()
 
     if action.effect == "write":
         if path is None or not _inside(path, root):
             return deny(f"'{path}' is outside {contract.id}'s root ({root}).")
-        relative = path.relative_to(root).as_posix()
-        forbidden = _matches(relative, contract.scope.forbidden)
+        forbidden = _forbidden(path, contract)
         if forbidden:
-            return deny(f"'{relative}' is forbidden by {contract.id} ({forbidden}).")
+            return deny(forbidden)
+        relative = path.relative_to(root).as_posix()
         if not _matches(relative, contract.scope.write):
             return deny(f"'{relative}' is not in {contract.id}'s writable paths: {', '.join(contract.scope.write)}.")
 
@@ -141,6 +219,9 @@ def decide(action: Action, contract: Contract | None, now: datetime, why_no_cont
             return deny(f"Commands may only run inside {contract.id}'s root ({root}), not in '{cwd}'.")
         if not _allowed_command(command, contract.authority.commands):
             return deny(f"'{command}' is not one of {contract.id}'s commands: {', '.join(contract.authority.commands)}.")
+        problem = _check_arguments(command, cwd, contract)
+        if problem:
+            return deny(problem)
 
     return Decision(True, f"within {contract.id}")
 

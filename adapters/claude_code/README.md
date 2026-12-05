@@ -25,14 +25,16 @@ In the project the agent will work on, add to `.claude/settings.json` (shared) o
 
 ## Activate a contract
 
-A person, never the agent, copies a contract into the harness state:
+A person, never the agent, activates contracts. Run these from the redcheck-harness folder:
 
 ```bash
-python3 -m harness.contract my-contract.json        # validate it first
-mkdir -p ~/.redcheck-harness
-cp my-contract.json ~/.redcheck-harness/active.json  # activate
-rm ~/.redcheck-harness/active.json                   # deactivate: back to read-only
+python3 -m harness validate my-contract.json     # check it
+python3 -m harness activate my-contract.json     # asks you to type the contract id
+python3 -m harness status                        # what is active now
+python3 -m harness deactivate                    # stop: back to read-only
 ```
+
+Without an active contract, an agent can still write contract drafts as `~/.redcheck-harness/drafts/<id>.json`. List them with `python3 -m harness drafts`, read them, and activate the one you agree with.
 
 Set `REDCHECK_HARNESS_HOME` to use another state folder.
 

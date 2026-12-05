@@ -1,3 +1,5 @@
+import contextlib
+import io
 import json
 import os
 import subprocess
@@ -7,7 +9,8 @@ import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 
-from harness.gate import Action, active_contract_path, evaluate
+from harness import __main__ as cli
+from harness.gate import Action, active_contract_path, drafts_dir, evaluate
 
 REPO = Path(__file__).resolve().parents[1]
 HOOK = REPO / "adapters" / "claude_code" / "hook.py"
@@ -145,6 +148,116 @@ class EffectsAndTimeTest(GateTestCase):
     def test_invalid_contract_means_read_only(self):
         self.activate(lambda c: c.update(mode="weekend"))
         self.assertDenied(Action("write", "Edit", path=self.p("src/components/A.tsx")), "is not valid")
+
+
+class CommandArgumentsTest(GateTestCase):
+    """(a) An allowed command must not reach secrets, forbidden or protected paths through its arguments."""
+
+    def setUp(self):
+        super().setUp()
+        self.activate(lambda c: c["authority"]["commands"].extend(["cat", "ls"]))
+        (self.project / ".env").write_text("TOKEN=x", encoding="utf-8")
+
+    def run_action(self, command):
+        return Action("run", "Bash", command=command, cwd=str(self.project))
+
+    def test_plain_allowed_command_still_works(self):
+        self.assertAllowed(self.run_action("cat src/components/A.tsx"))
+
+    def test_secret_as_argument(self):
+        self.assertDenied(self.run_action("cat .env"), "looks like a secret")
+
+    def test_secret_in_home_as_argument(self):
+        self.assertDenied(self.run_action("cat ~/.ssh/id_rsa"), "looks like a secret")
+
+    def test_forbidden_path_as_argument(self):
+        self.assertDenied(self.run_action("git diff nginx.conf"), "forbidden by C-0001")
+
+    def test_forbidden_path_inside_an_option(self):
+        self.assertDenied(self.run_action("git diff --output=nginx.conf"), "forbidden by C-0001")
+
+    def test_wildcards_are_denied(self):
+        self.assertDenied(self.run_action("cat .e*"), "wildcards")
+
+    def test_harness_state_as_argument(self):
+        self.assertDenied(self.run_action(f"cat {active_contract_path()}"), "harness state")
+
+    def test_commit_message_is_not_mistaken_for_a_path(self):
+        self.assertAllowed(self.run_action('git commit -m "fix: update the env docs"'))
+
+
+class ProtectedPathsTest(GateTestCase):
+    """(b) Some paths can never be written, whatever the contract says."""
+
+    def setUp(self):
+        super().setUp()
+        self.activate(lambda c: c["scope"].update(write=["*"], forbidden=[]))
+
+    def test_agent_settings(self):
+        self.assertDenied(Action("write", "Edit", path=self.p(".claude/settings.local.json")), "configures the agent itself")
+
+    def test_mcp_config(self):
+        self.assertDenied(Action("write", "Write", path=self.p(".mcp.json")), "configures the agent itself")
+
+    def test_other_claude_files_follow_the_contract(self):
+        self.assertAllowed(Action("write", "Write", path=self.p(".claude/rules/style.md")))
+
+    def test_harness_code(self):
+        self.assertDenied(Action("write", "Edit", path=str(REPO / "harness" / "gate.py")), "harness's own code")
+
+
+class DraftsTest(GateTestCase):
+    """(c) Agents may write contract drafts, never activate them."""
+
+    def test_draft_without_contract(self):
+        self.assertAllowed(Action("write", "Write", path=str(drafts_dir() / "C-0101.json")))
+
+    def test_only_json_directly_in_drafts(self):
+        self.assertDenied(Action("write", "Write", path=str(drafts_dir() / "notes.txt")), "harness state")
+        self.assertDenied(Action("write", "Write", path=str(drafts_dir() / "sub" / "C-0101.json")), "harness state")
+
+    def test_denial_without_contract_points_to_drafts(self):
+        self.assertDenied(Action("write", "Edit", path=self.p("src/components/A.tsx")), str(drafts_dir()))
+
+
+class ActivationCliTest(GateTestCase):
+    def setUp(self):
+        super().setUp()
+        quiet = contextlib.redirect_stdout(io.StringIO())
+        quiet.__enter__()
+        self.addCleanup(quiet.__exit__, None, None, None)
+
+    def draft(self):
+        data = json.loads((REPO / "examples" / "contract-day.json").read_text(encoding="utf-8"))
+        data["scope"]["root"] = str(self.project)
+        path = self.home / "C-0001.json"
+        path.write_text(json.dumps(data), encoding="utf-8")
+        return str(path)
+
+    def test_no_terminal_no_activation(self):
+        self.assertEqual(cli.activate(self.draft(), interactive=False), 1)
+        self.assertFalse(active_contract_path().exists())
+
+    def test_wrong_confirmation_does_not_activate(self):
+        self.assertEqual(cli.activate(self.draft(), interactive=True, ask=lambda _: "yes"), 1)
+        self.assertFalse(active_contract_path().exists())
+
+    def test_typing_the_id_activates(self):
+        self.assertEqual(cli.activate(self.draft(), interactive=True, ask=lambda _: "C-0001"), 0)
+        self.assertTrue(active_contract_path().exists())
+
+    def test_deactivate(self):
+        cli.activate(self.draft(), interactive=True, ask=lambda _: "C-0001")
+        cli.deactivate()
+        self.assertFalse(active_contract_path().exists())
+
+    def test_cli_refuses_without_a_terminal(self):
+        env = {**os.environ, "REDCHECK_HARNESS_HOME": str(self.home)}
+        done = subprocess.run([sys.executable, "-m", "harness", "activate", self.draft()], cwd=REPO,
+                              input="C-0001\n", capture_output=True, text=True, env=env, timeout=30)
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("needs a person", done.stderr)
+        self.assertFalse(active_contract_path().exists())
 
 
 class ClaudeCodeHookTest(GateTestCase):
