@@ -5,7 +5,7 @@ Agent-agnostic harness for RedCheck: **specs and contracts** enforced **outside 
 This repo is built step by step, by hand, to learn how a harness works from the inside.
 
 > A **spec** says what is expected. A **contract** says what is authorized to happen, by whom, within which limits and until when.
-> — idea taken from [Yema](https://github.com/gonzalezpazmonica/yema)
+> Idea taken from [Yema](https://github.com/gonzalezpazmonica/yema)
 
 ---
 
@@ -42,12 +42,53 @@ We don't rewrite each tool's loop. We write **our own layer** (specs, contracts,
 
 The core only needs the harness to hand it every attempt to use a tool (`tool_name`, `tool_input`, `cwd`) and to accept a "yes" or a "no".
 
-## Specs and contracts
+## How it works
 
-- **Spec (SDD):** what has to be built and how it is verified.
-- **Contract:** purpose, scope (where it can write), allowed and forbidden effects, exact commands, budget, expiry, and postconditions with evidence.
+### The model only asks
 
-The contract does not rely on the model's good will: it is enforced by the **gate**, code that lives outside the model and fails closed.
+A model can't touch your files. When it wants to edit something, it writes a request like "edit src/App.tsx" and the harness decides whether to carry it out. Everything an agent does is the harness doing it on the model's behalf.
+
+### The loop
+
+The harness runs a simple loop: send the conversation to the model, read its answer, run the tools it asked for, add the results to the conversation, and repeat until the model answers without asking for anything. `learn/agent_loop/core.py` is that loop in about 50 lines.
+
+### Hooks
+
+A hook is a spot in that loop where the harness runs code you plug in. The name comes from hanging something on a hook: you don't change the program, you hang your script at a point it already checks. Git, React and plenty of other tools have them.
+
+Claude Code has a hook called `PreToolUse` that runs right before every tool, and it waits for the answer before going on. If the hook says "deny", the tool never runs. That's why a hook can decide what Claude can do: it sits between what the model asks for and what actually happens, and the model can't reach it.
+
+### The gate
+
+Our hook is the gate. Claude Code tells it which tool the model wants to use and with what input. The adapter (`adapters/claude_code/hook.py`) turns that into a neutral action, like "write this file" or "run this command", and `harness/gate.py` checks it against the active contract. The gate knows nothing about Claude Code, so a new adapter is all it takes to use it with Codex or OpenCode.
+
+When the action fits the contract, the gate stays silent and Claude Code carries on with its usual permissions. When it doesn't, the gate answers "deny" with a reason.
+
+### What the model sees
+
+The model doesn't know there is a gate. When something is denied, it gets the reason back as the result of the tool, like any other error:
+
+```
+PreToolUse:Edit hook error: [redcheck-harness] Only reading is allowed because there is no active contract...
+```
+
+It reads that and decides what to do next, the same way it reacts to a failing command. A clear reason ("write a contract draft and ask the person to activate it") gets it to do something useful instead of trying random things.
+
+Think of a locked door with a note on it. The lock stops you whether you read the note or not, and the note tells you what to do instead. The hook is the lock and the reason is the note. Security lives only in the lock: models sometimes try another way in, so the gate has to cover every way in and never counts on the note being followed.
+
+### Specs and contracts
+
+A spec says what to build and how to check it. A contract says what the agent may do to build it: where it can write, which commands it can run, until when, and how we'll know it went well.
+
+Contracts are JSON files checked by a strict validator. An unknown field, a date without a timezone or a command like `npm test && git push` makes the whole contract invalid. An agent can write a draft, but only a person can activate it, by typing its id at a terminal (`python3 -m harness activate`). Without an active contract, the agent can only read.
+
+### Evidence
+
+The gate writes down every decision it makes: what was asked, when, under which contract, whether it was allowed and why. Denied attempts are recorded too, and they're often the most telling part of the log.
+
+Each contract gets its own file in `~/.redcheck-harness/evidence/`, one decision per line. Every line carries the hash of the line before it, like links in a chain, so editing or deleting a line in the middle breaks the chain right there. `python3 -m harness evidence <contract-id>` checks the chain and summarises the log.
+
+The log also powers the budget. Each allowed change (a write, a command) spends one effect from the contract's `max_effects`, while reads are free. When the budget runs out, the gate stops the agent and asks it to report back. And if a decision can't be recorded, the action is denied: nothing should happen without a trace.
 
 ## Day and night sprints
 
@@ -63,13 +104,13 @@ Same mechanism, different configuration:
 
 ## Roadmap (iterative)
 
-- [x] **0. Hand-written mini loop** — `learn/agent_loop/`: the loop, read-only tools and a scripted stand-in model, to see what a harness is. For learning only; we don't connect a real model to it, since in practice we plug into existing harnesses. Run `python3 -m learn.agent_loop.demo`.
-- [x] **1. Contract format** — `harness/contract.py` validates contracts (examples in `examples/`). Try `python3 -m harness.contract examples/contract-day.json`.
-- [x] **2. The gate** — `harness/gate.py` decides each action against the active contract (`~/.redcheck-harness/active.json`); `adapters/claude_code/` plugs it into Claude Code as a `PreToolUse` hook. Agents may write contract drafts; a person activates them with `python3 -m harness activate` (see `adapters/claude_code/README.md`).
-- [ ] **3. Evidence** — a log of every gate decision.
-- [ ] **4. Day sprint** — applied to a real change in another RedCheck repo.
-- [ ] **5. Night sprint** — loop without in-session state, `state.json`, morning report.
-- [ ] **6. Second adapter** — Codex or OpenCode, to prove it is agnostic.
+- [x] **0. Hand-written mini loop**: `learn/agent_loop/`: the loop, read-only tools and a scripted stand-in model, to see what a harness is. For learning only; we don't connect a real model to it, since in practice we plug into existing harnesses. Run `python3 -m learn.agent_loop.demo`.
+- [x] **1. Contract format**: `harness/contract.py` validates contracts (examples in `examples/`). Try `python3 -m harness.contract examples/contract-day.json`.
+- [x] **2. The gate**: `harness/gate.py` decides each action against the active contract (`~/.redcheck-harness/active.json`); `adapters/claude_code/` plugs it into Claude Code as a `PreToolUse` hook. Agents may write contract drafts; a person activates them with `python3 -m harness activate` (see `adapters/claude_code/README.md`).
+- [x] **3. Evidence**: `harness/evidence.py` keeps a hash-chained log of every gate decision and enforces each contract's budget. Check it with `python3 -m harness evidence <contract-id>`.
+- [ ] **4. Day sprint**: applied to a real change in another RedCheck repo.
+- [ ] **5. Night sprint**: loop without in-session state, `state.json`, morning report.
+- [ ] **6. Second adapter**: Codex or OpenCode, to prove it is agnostic.
 
 ## References
 

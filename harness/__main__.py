@@ -5,6 +5,7 @@
     python3 -m harness deactivate                 stop: back to read-only
     python3 -m harness status                     what is active right now
     python3 -m harness drafts                     list the drafts agents wrote
+    python3 -m harness evidence [<contract-id>]   check the evidence log and summarise it
 
 Activating needs a person at a terminal: it asks you to type the contract id.
 An agent's tools have no interactive terminal, so an agent can never activate
@@ -19,6 +20,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
+from . import evidence as ev
 from .contract import EFFECTS, Contract, ContractError, load_contract
 from .gate import active_contract_path, drafts_dir, load_active_contract
 
@@ -100,13 +102,44 @@ def drafts() -> int:
     return 0
 
 
+def evidence(contract_id: str | None = None) -> int:
+    """Without an id: list the logs. With one: verify its chain and summarise it."""
+    if contract_id is None:
+        logs = sorted(ev.evidence_dir().glob("*.jsonl")) if ev.evidence_dir().exists() else []
+        if not logs:
+            print("No evidence yet.")
+        for path in logs:
+            state = "intact" if not ev.verify(path) else "BROKEN"
+            print(f"{path.stem}: {len(ev.read_records(path))} decisions, chain {state}")
+        return 0
+
+    path = ev.log_path(contract_id)
+    if not path.exists():
+        print(f"No evidence for {contract_id}.", file=sys.stderr)
+        return 1
+    problems = ev.verify(path)
+    records = ev.read_records(path)
+    allowed = [r for r in records if r["allowed"]]
+    denied = [r for r in records if not r["allowed"]]
+    print(f"{contract_id}: {len(records)} decisions, {len(allowed)} allowed, {len(denied)} denied.")
+    print("Chain: intact." if not problems else "Chain: BROKEN. " + " ".join(problems))
+    for version in sorted({r["version"] for r in records if r["version"] is not None}):
+        used = ev.effects_used(contract_id, version)
+        print(f"Budget used by v{version}: {used} effects.")
+    if denied:
+        print("\nDenied attempts (latest 10):")
+        for r in denied[-10:]:
+            print(f"  {r['time']}  {r['tool']} {r['target']}\n      {r['reason']}")
+    return 1 if problems else 0
+
+
 def main(argv: list[str]) -> int:
-    commands = {"validate": (validate, 1), "activate": (activate, 1), "deactivate": (deactivate, 0),
-                "status": (status, 0), "drafts": (drafts, 0)}
-    if not argv or argv[0] not in commands or len(argv) - 1 != commands[argv[0]][1]:
+    commands = {"validate": (validate, 1, 1), "activate": (activate, 1, 1), "deactivate": (deactivate, 0, 0),
+                "status": (status, 0, 0), "drafts": (drafts, 0, 0), "evidence": (evidence, 0, 1)}
+    if not argv or argv[0] not in commands or not commands[argv[0]][1] <= len(argv) - 1 <= commands[argv[0]][2]:
         print(__doc__, file=sys.stderr)
         return 2
-    function, _ = commands[argv[0]]
+    function = commands[argv[0]][0]
     return function(*argv[1:])
 
 

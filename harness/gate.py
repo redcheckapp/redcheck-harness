@@ -13,12 +13,14 @@ Rules:
   read, and not even as an argument of an allowed command.
 - Protected paths can never be written, whatever the contract says: the harness
   state, the harness's own code and the agent's configuration (hooks, MCP).
+- Each contract version has a budget of effects; reads don't spend it.
 - Unknown tools are denied. The adapter denies too if the gate itself fails.
+- Every decision is recorded as evidence. If it can't be recorded, the
+  adapter denies the action, because nothing should happen unrecorded.
 """
 
 from __future__ import annotations
 
-import os
 import re
 import shlex
 from dataclasses import dataclass
@@ -26,7 +28,9 @@ from datetime import datetime, timezone
 from fnmatch import fnmatch
 from pathlib import Path
 
+from . import evidence
 from .contract import EFFECTS, SHELL_METACHARACTERS, Contract, ContractError, load_contract
+from .state import active_contract_path, drafts_dir, state_dir
 
 NO_EFFECT = "none"  # tools that only talk to the person or plan (no effect on the world)
 
@@ -60,19 +64,6 @@ class Action:
 class Decision:
     allowed: bool
     reason: str
-
-
-def state_dir() -> Path:
-    """Where the harness keeps its state. Overridable for tests."""
-    return Path(os.environ.get("REDCHECK_HARNESS_HOME", Path.home() / ".redcheck-harness")).expanduser().resolve()
-
-
-def active_contract_path() -> Path:
-    return state_dir() / "active.json"
-
-
-def drafts_dir() -> Path:
-    return state_dir() / "drafts"
 
 
 def load_active_contract(now: datetime) -> tuple[Contract | None, str]:
@@ -162,7 +153,8 @@ def _no_contract_hint(why: str, effect: str) -> str:
             "to review and activate it.")
 
 
-def decide(action: Action, contract: Contract | None, now: datetime, why_no_contract: str = "") -> Decision:
+def decide(action: Action, contract: Contract | None, now: datetime, why_no_contract: str = "",
+           effects_used: int = 0) -> Decision:
     """The heart of the gate. Pure: same inputs, same decision."""
     if action.effect == NO_EFFECT:
         return Decision(True, "no effect on the world")
@@ -223,11 +215,27 @@ def decide(action: Action, contract: Contract | None, now: datetime, why_no_cont
         if problem:
             return deny(problem)
 
-    return Decision(True, f"within {contract.id}")
+    if effects_used >= contract.limits.max_effects:
+        return deny(f"{contract.id} has spent its whole budget ({contract.limits.max_effects} effects). Stop here, "
+                    f"report what is done, and write the next version as a draft in {drafts_dir()}/ if more is needed.")
+
+    return Decision(True, f"within {contract.id} ({effects_used + 1}/{contract.limits.max_effects} effects)")
 
 
 def evaluate(action: Action, now: datetime | None = None) -> Decision:
-    """Load the active contract and decide. What adapters call."""
+    """Load the active contract, decide, and record the decision. What adapters call."""
     now = now or datetime.now(timezone.utc)
     contract, why = load_active_contract(now)
-    return decide(action, contract, now, why)
+    used = evidence.effects_used(contract.id, contract.version) if contract else 0
+    decision = decide(action, contract, now, why, used)
+    evidence.record_decision(
+        now,
+        contract.id if contract else None,
+        contract.version if contract else None,
+        action.tool,
+        action.effect,
+        action.path or action.command or "",
+        decision.allowed,
+        decision.reason,
+    )
+    return decision
