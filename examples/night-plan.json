@@ -1,0 +1,7 @@
+{
+  "max_consecutive_failures": 2,
+  "tasks": [
+    {"id": "utils-lint", "spec": "specs/utils-lint-cleanup.md"},
+    {"id": "dates-tests", "spec": "specs/date-utils-tests.md", "notes": "Only add tests; don't change dates.ts.", "timeout_minutes": 45}
+  ]
+}

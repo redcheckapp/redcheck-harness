@@ -89,6 +89,23 @@ class WriteTest(GateTestCase):
         self.assertDenied(Action("write", "Write", path=str(active_contract_path())), "can never be written by the agent")
 
 
+class NightInstructionsTest(GateTestCase):
+    NIGHT_NOW = datetime(2030, 1, 7, 23, 30, tzinfo=timezone.utc)  # inside the night example's window
+
+    def test_nested_claude_md_is_denied_at_night(self):
+        self.activate(example="contract-night.json")
+        action = Action("write", "Write", path=self.p("src/utils/CLAUDE.md"))
+        self.assertDenied(action, "Night contracts never change agent instructions", now=self.NIGHT_NOW)
+
+    def test_ordinary_file_in_the_same_folder_is_allowed(self):
+        self.activate(example="contract-night.json")
+        self.assertAllowed(Action("write", "Write", path=self.p("src/utils/dates.ts")), now=self.NIGHT_NOW)
+
+    def test_the_same_write_is_fine_by_day(self):
+        self.activate(lambda c: c["scope"]["write"].append("CLAUDE.md"))
+        self.assertAllowed(Action("write", "Write", path=self.p("CLAUDE.md")))
+
+
 class ReadTest(GateTestCase):
     def test_secrets_are_never_read(self):
         self.assertDenied(Action("read", "Read", path=str(Path.home() / ".ssh" / "id_rsa")), "looks like a secret")

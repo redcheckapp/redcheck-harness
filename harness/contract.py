@@ -27,6 +27,10 @@ EFFECTS = ("read", "write", "run", "git-local", "network", "git-remote", "publis
 MODES = ("day", "night")
 NIGHT_FORBIDDEN_EFFECTS = ("network", "git-remote", "publish")
 NIGHT_MAX_DURATION = timedelta(hours=12)
+# Files that instruct future agents. Nobody reviews them overnight, and the next
+# task's agent would follow whatever the previous one wrote.
+AGENT_INSTRUCTION_FILES = ("CLAUDE.md", "CLAUDE.local.md", "AGENTS.md")
+AGENT_INSTRUCTION_SAMPLES = AGENT_INSTRUCTION_FILES + (".claude/rules/notes.md",)
 SUPPORTED_EXPECT = ("exit 0",)
 ID_PATTERN = re.compile(r"^C-\d{4,}$")
 SHELL_METACHARACTERS = re.compile(r"[;&|<>`$\n]")
@@ -247,6 +251,11 @@ def validate(data: Any, now: datetime | None = None) -> list[str]:
             if effect in effects:
                 errors.append(f"mode night: the '{effect}' effect is not allowed while nobody is watching. "
                               "Fix: remove it, or make this a day contract.")
+        for pattern in write:
+            hit = next((s for s in AGENT_INSTRUCTION_SAMPLES if fnmatch(s, pattern)), None)
+            if hit:
+                errors.append(f"mode night: scope.write '{pattern}' covers agent instructions ({hit}). Nobody reviews "
+                              "them overnight and the next agent would follow them. Fix: narrow the pattern.")
         if starts_at and expires_at and expires_at - starts_at > NIGHT_MAX_DURATION:
             errors.append(f"mode night: lasts {expires_at - starts_at}, more than {NIGHT_MAX_DURATION}. Fix: shorten it.")
 

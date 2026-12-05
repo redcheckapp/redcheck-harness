@@ -128,6 +128,15 @@ class NightModeTest(unittest.TestCase):
         errors = errors_for(lambda c: c["limits"].update(expires_at="2030-01-08T20:00:00+01:00"), base=self.night)
         self.assertTrue(any("more than 12:00:00" in e for e in errors))
 
+    def test_night_contract_cannot_write_agent_instructions(self):
+        for pattern in ("CLAUDE.md", "*", "*.md", ".claude/*"):
+            with self.subTest(pattern):
+                errors = errors_for(lambda c: c["scope"]["write"].append(pattern), base=self.night)
+                self.assertTrue(any("covers agent instructions" in e for e in errors), errors)
+
+    def test_day_contract_may_write_agent_instructions(self):
+        self.assertEqual(errors_for(lambda c: c["scope"]["write"].append("CLAUDE.md")), [])
+
     def test_the_same_push_is_fine_in_a_day_contract(self):
         def add_push(c):
             c["authority"]["effects"].append("git-remote")

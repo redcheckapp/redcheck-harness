@@ -26,10 +26,10 @@ import shlex
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from fnmatch import fnmatch
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from . import evidence
-from .contract import EFFECTS, SHELL_METACHARACTERS, Contract, ContractError, load_contract
+from .contract import AGENT_INSTRUCTION_FILES, EFFECTS, SHELL_METACHARACTERS, Contract, ContractError, load_contract
 from .state import active_contract_path, drafts_dir, state_dir
 
 NO_EFFECT = "none"  # tools that only talk to the person or plan (no effect on the world)
@@ -118,6 +118,11 @@ def _forbidden(path: Path, contract: Contract | None) -> str | None:
     return f"'{path}' is forbidden by {contract.id} ({pattern})." if pattern else None
 
 
+def _is_agent_instructions(relative: str) -> bool:
+    parts = PurePosixPath(relative).parts
+    return parts[-1] in AGENT_INSTRUCTION_FILES or ".claude" in parts[:-1]
+
+
 def _allowed_command(command: str, allowed: tuple[str, ...]) -> bool:
     """A listed command, exactly or followed by arguments ('git add' allows 'git add src/a.ts')."""
     return any(command == a or command.startswith(a + " ") for a in allowed)
@@ -198,6 +203,9 @@ def decide(action: Action, contract: Contract | None, now: datetime, why_no_cont
         if forbidden:
             return deny(forbidden)
         relative = path.relative_to(root).as_posix()
+        if contract.mode == "night" and _is_agent_instructions(relative):
+            return deny(f"'{relative}' instructs future agents. Night contracts never change agent instructions: "
+                        "put the proposed text in your final summary for the person to review in the morning.")
         if not _matches(relative, contract.scope.write):
             return deny(f"'{relative}' is not in {contract.id}'s writable paths: {', '.join(contract.scope.write)}.")
 

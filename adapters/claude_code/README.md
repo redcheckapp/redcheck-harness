@@ -46,6 +46,20 @@ Without an active contract, an agent can still write contract drafts as `~/.redc
 
 Set `REDCHECK_HARNESS_HOME` to use another state folder.
 
+## Night sprints
+
+`python3 -m harness night <plan.json>` runs each task with `claude -p` (headless), one fresh session per task. Before bed:
+
+```bash
+python3 -m harness connect /path/to/project       # the gate must be connected, or it won't start
+python3 -m harness activate night-contract.json   # mode "night", starting e.g. at 23:00
+echo "cd $PWD && python3 -m harness night plan.json" | at 23:05   # or cron / systemd-run
+```
+
+The machine has to stay awake. In the morning, read `~/.redcheck-harness/nights/<contract>-v<n>-<date>/report.md`, review each `agent/night-*` branch and merge the ones you want. Each agent's full output is in the `.log` next to it.
+
+Two locks, in case one fails. The gate runs as the hook. On top of that, the agent starts with `--permission-mode dontAsk` and an `--allowedTools` list built from the contract, so Claude Code itself denies anything outside it, even if the hook didn't load.
+
 ## Tool mapping
 
 | Claude Code tool | Effect for the gate |

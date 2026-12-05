@@ -98,7 +98,7 @@ Same mechanism, different configuration:
 |---|---|---|
 | Person | Present, talks and approves | Away; approves the contract beforehand |
 | Loop | Interactive session | A fresh agent per task, state in files |
-| Risk | Up to remote actions, approved per effect | Only safe tasks, `agent/*` branches, draft PRs, nothing remote |
+| Risk | Up to remote actions, approved per effect | Only safe tasks, one `agent/night-*` branch per task, nothing remote, never agent instructions (`CLAUDE.md`, `AGENTS.md`, `.claude/`) |
 | Limits | Flexible | Expires in the morning, budget, maximum failures |
 | Output | The work done | Morning report with evidence and pending decisions |
 
@@ -109,7 +109,7 @@ Same mechanism, different configuration:
 - [x] **2. The gate**: `harness/gate.py` decides each action against the active contract (`~/.redcheck-harness/active.json`); `adapters/claude_code/` plugs it into Claude Code as a `PreToolUse` hook. Agents may write contract drafts; a person activates them with `python3 -m harness activate` (see `adapters/claude_code/README.md`).
 - [x] **3. Evidence**: `harness/evidence.py` keeps a hash-chained log of every gate decision and enforces each contract's budget. Check it with `python3 -m harness evidence <contract-id>`.
 - [x] **4. Day sprint**: first real sprint on `redcheck-frontend` (linking form labels to their fields, contract C-0003). `python3 -m harness connect <repo>` plugs the gate into a repo, and `python3 -m harness check` runs the contract's postconditions and prints the closing report.
-- [ ] **5. Night sprint**: loop without in-session state, `state.json`, morning report.
+- [x] **5. Night sprint**: `harness/night.py` works through a plan (`examples/night-plan.json`) under a night contract: a fresh agent per task on its own branch, state in `state.json` so a crashed night carries on, postconditions run by the harness, and a `report.md` for the morning. Run it with `python3 -m harness night <plan.json>`.
 - [ ] **6. Second adapter**: Codex or OpenCode, to prove it is agnostic.
 
 ## References

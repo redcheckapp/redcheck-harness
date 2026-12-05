@@ -9,6 +9,7 @@
     python3 -m harness connect <repo>             plug the gate into a repo (Claude Code hook)
     python3 -m harness disconnect <repo>          unplug it
     python3 -m harness check                      run the active contract's postconditions and report
+    python3 -m harness night <plan.json>          run a night sprint under the active (night) contract
 
 Activating needs a person at a terminal: it asks you to type the contract id.
 An agent's tools have no interactive terminal, so an agent can never activate
@@ -19,19 +20,17 @@ from __future__ import annotations
 
 import json
 import os
-import shlex
-import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
 from . import evidence as ev
+from .checks import run_postconditions
 from .contract import EFFECTS, Contract, ContractError, load_contract
 from .gate import HARNESS_CODE, active_contract_path, drafts_dir, load_active_contract
 
 HOOK_COMMAND = f"python3 -I {HARNESS_CODE / 'adapters' / 'claude_code' / 'hook.py'}"
-POSTCONDITION_TIMEOUT_SECONDS = 15 * 60
 
 
 def describe(contract: Contract) -> str:
@@ -215,17 +214,6 @@ def disconnect(repo: str) -> int:
     return 0
 
 
-def _run_postcondition(command: str, root: str) -> tuple[int, str]:
-    try:
-        done = subprocess.run(shlex.split(command), cwd=root, capture_output=True, text=True,
-                              timeout=POSTCONDITION_TIMEOUT_SECONDS)
-        return done.returncode, (done.stdout + done.stderr)[-2000:]
-    except FileNotFoundError:
-        return 127, f"command not found: {shlex.split(command)[0]}"
-    except subprocess.TimeoutExpired:
-        return -1, f"timed out after {POSTCONDITION_TIMEOUT_SECONDS} seconds"
-
-
 def check() -> int:
     """Run the active contract's postconditions in its root, record them, and print the closing report."""
     now = datetime.now(timezone.utc)
@@ -234,26 +222,52 @@ def check() -> int:
         print(f"Nothing to check: {why}.", file=sys.stderr)
         return 1
     print(f"Checking {contract.id} v{contract.version}: {contract.purpose}\n")
-    all_passed = True
-    for post in contract.postconditions:
-        exit_code, tail = _run_postcondition(post.command, contract.scope.root)
-        passed = exit_code == 0  # the only expectation supported today: "exit 0"
-        all_passed = all_passed and passed
-        ev.record_postcondition(now, contract.id, contract.version, post.id, post.command, exit_code, passed, tail)
-        print(f"{'PASS' if passed else 'FAIL'}  {post.id}: {post.command} (exit {exit_code})")
-        if not passed:
-            print("      " + tail.strip().replace("\n", "\n      ")[-800:])
+    results = run_postconditions(contract, now)
+    for result in results:
+        print(f"{'PASS' if result.passed else 'FAIL'}  {result.id}: {result.command} (exit {result.exit_code})")
+        if not result.passed:
+            print("      " + result.output_tail.strip().replace("\n", "\n      ")[-800:])
     print()
     evidence(contract.id)
+    all_passed = all(r.passed for r in results)
     print("\nAll postconditions pass. Review the diff, then deactivate." if all_passed
           else "\nSome postconditions fail: the work is not done.")
     return 0 if all_passed else 1
 
 
+# Agents a night sprint can drive. Each lives in adapters/; the core only knows this name.
+AGENTS = {"claude-code": ("adapters.claude_code.agent", "ClaudeCodeAgent")}
+
+
+def night(plan_path: str, agent_name: str = "claude-code") -> int:
+    """Work through a plan unattended, one fresh agent per task, and leave a report for the morning."""
+    from .night import NightError, NightRun, load_plan
+
+    if agent_name not in AGENTS:
+        print(f"Unknown agent '{agent_name}'. Known: {', '.join(AGENTS)}.", file=sys.stderr)
+        return 2
+    clock = lambda: datetime.now(timezone.utc)  # noqa: E731
+    contract, why = load_active_contract(clock())
+    if contract is None:
+        print(f"Not starting: {why}.", file=sys.stderr)
+        return 1
+    sys.path.insert(0, str(HARNESS_CODE))  # so adapters/ imports even under python3 -I
+    module_name, class_name = AGENTS[agent_name]
+    agent = getattr(__import__(module_name, fromlist=[class_name]), class_name)()
+    try:
+        plan = load_plan(plan_path, contract.scope.root)
+        NightRun(contract, plan, agent, clock).run()
+    except NightError as exc:
+        print(f"Night sprint: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def main(argv: list[str]) -> int:
     commands = {"validate": (validate, 1, 1), "activate": (activate, 1, 1), "deactivate": (deactivate, 0, 0),
                 "status": (status, 0, 0), "drafts": (drafts, 0, 0), "evidence": (evidence, 0, 1),
-                "connect": (connect, 1, 1), "disconnect": (disconnect, 1, 1), "check": (check, 0, 0)}
+                "connect": (connect, 1, 1), "disconnect": (disconnect, 1, 1), "check": (check, 0, 0),
+                "night": (night, 1, 2)}
     if not argv or argv[0] not in commands or not commands[argv[0]][1] <= len(argv) - 1 <= commands[argv[0]][2]:
         print(__doc__, file=sys.stderr)
         return 2
