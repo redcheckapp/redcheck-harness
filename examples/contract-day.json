@@ -1,0 +1,25 @@
+{
+  "id": "C-0001",
+  "version": 1,
+  "purpose": "Fix RoutineRow overflowing on narrow screens",
+  "spec": "specs/routine-row-overflow.md",
+  "mode": "day",
+  "scope": {
+    "root": "/path/to/redcheck-frontend",
+    "write": ["src/components/*", "src/utils/*"],
+    "forbidden": ["*.env", ".github/*", "nginx.conf"]
+  },
+  "authority": {
+    "effects": ["read", "write", "run", "git-local"],
+    "commands": ["npm run test", "npx tsc -b --noEmit", "git status", "git diff", "git add", "git commit"]
+  },
+  "limits": {
+    "starts_at": "2030-01-07T09:00:00+01:00",
+    "expires_at": "2030-01-07T20:00:00+01:00",
+    "max_effects": 200
+  },
+  "postconditions": [
+    {"id": "tests-pass", "command": "npm run test", "expect": "exit 0"},
+    {"id": "types-ok", "command": "npx tsc -b --noEmit", "expect": "exit 0"}
+  ]
+}

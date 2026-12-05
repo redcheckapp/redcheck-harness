@@ -1,0 +1,25 @@
+{
+  "id": "C-0002",
+  "version": 1,
+  "purpose": "Fix the lint warnings in src/utils while nobody is watching",
+  "spec": "specs/utils-lint-cleanup.md",
+  "mode": "night",
+  "scope": {
+    "root": "/path/to/redcheck-frontend",
+    "write": ["src/utils/*"],
+    "forbidden": ["*.env", ".github/*", "package.json", "package-lock.json"]
+  },
+  "authority": {
+    "effects": ["read", "write", "run", "git-local"],
+    "commands": ["npm run lint", "npm run test", "git status", "git diff", "git add", "git commit"]
+  },
+  "limits": {
+    "starts_at": "2030-01-07T23:00:00+01:00",
+    "expires_at": "2030-01-08T07:00:00+01:00",
+    "max_effects": 150
+  },
+  "postconditions": [
+    {"id": "lint-clean", "command": "npm run lint", "expect": "exit 0"},
+    {"id": "tests-pass", "command": "npm run test", "expect": "exit 0"}
+  ]
+}
