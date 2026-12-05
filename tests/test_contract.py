@@ -73,6 +73,10 @@ class ScopeTest(unittest.TestCase):
         errors = errors_for(lambda c: c["scope"]["forbidden"].append("src/utils/*"))
         self.assertTrue(any("both writable and forbidden" in e for e in errors))
 
+    def test_spec_cannot_be_forbidden(self):
+        errors = errors_for(lambda c: c["scope"]["forbidden"].append("specs/*"))
+        self.assertTrue(any("could not even read its own spec" in e for e in errors))
+
     def test_write_paths_need_the_write_effect(self):
         errors = errors_for(lambda c: c["authority"]["effects"].remove("write"))
         self.assertTrue(any("'write' is not in authority.effects" in e for e in errors))

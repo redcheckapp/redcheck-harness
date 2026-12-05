@@ -17,6 +17,7 @@ import json
 import re
 import sys
 from dataclasses import dataclass
+from fnmatch import fnmatch
 from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -170,6 +171,7 @@ def validate(data: Any, now: datetime | None = None) -> list[str]:
 
     # Scope: where it may work
     write: list[str] = []
+    forbidden: list[str] = []
     if "scope" in data and _object(data["scope"], "scope", SCOPE_KEYS, errors):
         scope = data["scope"]
         if "root" in scope and _text(scope["root"], "scope.root", errors) and not PurePosixPath(scope["root"]).is_absolute():
@@ -182,6 +184,14 @@ def validate(data: Any, now: datetime | None = None) -> list[str]:
             _relative_path(pattern, f"scope.forbidden[{i}]", errors)
         for pattern in sorted(set(write) & set(forbidden)):
             errors.append(f"scope: '{pattern}' is both writable and forbidden. Fix: keep it in only one list.")
+
+    # The agent must be able to read its own spec. Paths outside scope.write are
+    # already read-only, so a spec never needs to be forbidden to protect it.
+    if isinstance(data.get("spec"), str):
+        hit = next((p for p in forbidden if fnmatch(data["spec"], p)), None)
+        if hit:
+            errors.append(f"spec: '{data['spec']}' matches the forbidden pattern '{hit}', so the agent could not "
+                          "even read its own spec. Fix: remove the pattern; anything outside scope.write is already read-only.")
 
     # Authority: what kind of things it may do, and which exact commands
     effects: set[str] = set()

@@ -6,6 +6,9 @@
     python3 -m harness status                     what is active right now
     python3 -m harness drafts                     list the drafts agents wrote
     python3 -m harness evidence [<contract-id>]   check the evidence log and summarise it
+    python3 -m harness connect <repo>             plug the gate into a repo (Claude Code hook)
+    python3 -m harness disconnect <repo>          unplug it
+    python3 -m harness check                      run the active contract's postconditions and report
 
 Activating needs a person at a terminal: it asks you to type the contract id.
 An agent's tools have no interactive terminal, so an agent can never activate
@@ -14,7 +17,10 @@ a contract, not even one that lets it run python3. Stopping needs no confirmatio
 
 from __future__ import annotations
 
+import json
 import os
+import shlex
+import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -22,7 +28,10 @@ from typing import Callable
 
 from . import evidence as ev
 from .contract import EFFECTS, Contract, ContractError, load_contract
-from .gate import active_contract_path, drafts_dir, load_active_contract
+from .gate import HARNESS_CODE, active_contract_path, drafts_dir, load_active_contract
+
+HOOK_COMMAND = f"python3 -I {HARNESS_CODE / 'adapters' / 'claude_code' / 'hook.py'}"
+POSTCONDITION_TIMEOUT_SECONDS = 15 * 60
 
 
 def describe(contract: Contract) -> str:
@@ -118,7 +127,7 @@ def evidence(contract_id: str | None = None) -> int:
         print(f"No evidence for {contract_id}.", file=sys.stderr)
         return 1
     problems = ev.verify(path)
-    records = ev.read_records(path)
+    records = ev.decisions(ev.read_records(path))
     allowed = [r for r in records if r["allowed"]]
     denied = [r for r in records if not r["allowed"]]
     print(f"{contract_id}: {len(records)} decisions, {len(allowed)} allowed, {len(denied)} denied.")
@@ -130,12 +139,121 @@ def evidence(contract_id: str | None = None) -> int:
         print("\nDenied attempts (latest 10):")
         for r in denied[-10:]:
             print(f"  {r['time']}  {r['tool']} {r['target']}\n      {r['reason']}")
+    checks = ev.postconditions(ev.read_records(path))
+    if checks:
+        print("\nPostconditions (latest run of each):")
+        latest = {r["id"]: r for r in checks}
+        for r in latest.values():
+            print(f"  {'PASS' if r['passed'] else 'FAIL'}  {r['id']}: {r['command']} (exit {r['exit_code']})")
     return 1 if problems else 0
+
+
+def _settings_path(repo: str) -> Path | None:
+    root = Path(repo).expanduser().resolve()
+    if not root.is_dir():
+        print(f"'{root}' is not a folder.", file=sys.stderr)
+        return None
+    return root / ".claude" / "settings.local.json"
+
+
+def _read_settings(path: Path) -> dict | None:
+    if not path.exists():
+        return {}
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        print(f"{path} is not valid JSON (line {exc.lineno}, column {exc.colno}); fix it first.", file=sys.stderr)
+        return None
+
+
+def _write_settings(path: Path, data: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    os.replace(temporary, path)
+
+
+def _is_our_hook(entry: dict) -> bool:
+    return any(h.get("command") == HOOK_COMMAND for h in entry.get("hooks", []))
+
+
+def connect(repo: str) -> int:
+    """Add the gate as a PreToolUse hook in the repo's local Claude Code settings, keeping what is there."""
+    path = _settings_path(repo)
+    data = _read_settings(path) if path else None
+    if data is None:
+        return 1
+    pre_tool_use = data.setdefault("hooks", {}).setdefault("PreToolUse", [])
+    if any(_is_our_hook(entry) for entry in pre_tool_use):
+        print(f"Already connected: {path}")
+        return 0
+    pre_tool_use.append({"matcher": "*", "hooks": [{"type": "command", "command": HOOK_COMMAND}]})
+    _write_settings(path, data)
+    print(f"Connected. Claude Code sessions started in {path.parent.parent} now go through the gate.")
+    print("Without an active contract they can only read.")
+    return 0
+
+
+def disconnect(repo: str) -> int:
+    path = _settings_path(repo)
+    data = _read_settings(path) if path else None
+    if data is None:
+        return 1
+    pre_tool_use = data.get("hooks", {}).get("PreToolUse", [])
+    kept = [entry for entry in pre_tool_use if not _is_our_hook(entry)]
+    if len(kept) == len(pre_tool_use):
+        print("The gate was not connected there.")
+        return 0
+    if kept:
+        data["hooks"]["PreToolUse"] = kept
+    else:
+        del data["hooks"]["PreToolUse"]
+        if not data["hooks"]:
+            del data["hooks"]
+    _write_settings(path, data)
+    print(f"Disconnected: {path}")
+    return 0
+
+
+def _run_postcondition(command: str, root: str) -> tuple[int, str]:
+    try:
+        done = subprocess.run(shlex.split(command), cwd=root, capture_output=True, text=True,
+                              timeout=POSTCONDITION_TIMEOUT_SECONDS)
+        return done.returncode, (done.stdout + done.stderr)[-2000:]
+    except FileNotFoundError:
+        return 127, f"command not found: {shlex.split(command)[0]}"
+    except subprocess.TimeoutExpired:
+        return -1, f"timed out after {POSTCONDITION_TIMEOUT_SECONDS} seconds"
+
+
+def check() -> int:
+    """Run the active contract's postconditions in its root, record them, and print the closing report."""
+    now = datetime.now(timezone.utc)
+    contract, why = load_active_contract(now)
+    if contract is None:
+        print(f"Nothing to check: {why}.", file=sys.stderr)
+        return 1
+    print(f"Checking {contract.id} v{contract.version}: {contract.purpose}\n")
+    all_passed = True
+    for post in contract.postconditions:
+        exit_code, tail = _run_postcondition(post.command, contract.scope.root)
+        passed = exit_code == 0  # the only expectation supported today: "exit 0"
+        all_passed = all_passed and passed
+        ev.record_postcondition(now, contract.id, contract.version, post.id, post.command, exit_code, passed, tail)
+        print(f"{'PASS' if passed else 'FAIL'}  {post.id}: {post.command} (exit {exit_code})")
+        if not passed:
+            print("      " + tail.strip().replace("\n", "\n      ")[-800:])
+    print()
+    evidence(contract.id)
+    print("\nAll postconditions pass. Review the diff, then deactivate." if all_passed
+          else "\nSome postconditions fail: the work is not done.")
+    return 0 if all_passed else 1
 
 
 def main(argv: list[str]) -> int:
     commands = {"validate": (validate, 1, 1), "activate": (activate, 1, 1), "deactivate": (deactivate, 0, 0),
-                "status": (status, 0, 0), "drafts": (drafts, 0, 0), "evidence": (evidence, 0, 1)}
+                "status": (status, 0, 0), "drafts": (drafts, 0, 0), "evidence": (evidence, 0, 1),
+                "connect": (connect, 1, 1), "disconnect": (disconnect, 1, 1), "check": (check, 0, 0)}
     if not argv or argv[0] not in commands or not commands[argv[0]][1] <= len(argv) - 1 <= commands[argv[0]][2]:
         print(__doc__, file=sys.stderr)
         return 2

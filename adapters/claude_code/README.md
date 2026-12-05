@@ -4,7 +4,14 @@
 
 ## Connect it to a project
 
-In the project the agent will work on, add to `.claude/settings.json` (shared) or `.claude/settings.local.json` (only you):
+The easy way, from the redcheck-harness folder:
+
+```bash
+python3 -m harness connect /path/to/project      # adds the hook to its .claude/settings.local.json
+python3 -m harness disconnect /path/to/project   # removes it
+```
+
+Or by hand, in the project's `.claude/settings.json` (shared) or `.claude/settings.local.json` (only you):
 
 ```json
 {
@@ -31,6 +38,7 @@ A person, never the agent, activates contracts. Run these from the redcheck-harn
 python3 -m harness validate my-contract.json     # check it
 python3 -m harness activate my-contract.json     # asks you to type the contract id
 python3 -m harness status                        # what is active now
+python3 -m harness check                         # run its postconditions, print the closing report
 python3 -m harness deactivate                    # stop: back to read-only
 ```
 

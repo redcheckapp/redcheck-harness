@@ -80,6 +80,7 @@ def append(contract_id: str | None, entry: dict[str, Any]) -> dict[str, Any]:
 def record_decision(now: datetime, contract_id: str | None, version: int | None,
                     tool: str, effect: str, target: str, allowed: bool, reason: str) -> dict[str, Any]:
     return append(contract_id, {
+        "kind": "decision",
         "time": now.isoformat(),
         "contract": contract_id,
         "version": version,
@@ -91,10 +92,33 @@ def record_decision(now: datetime, contract_id: str | None, version: int | None,
     })
 
 
+def record_postcondition(now: datetime, contract_id: str, version: int, post_id: str,
+                         command: str, exit_code: int, passed: bool, output_tail: str) -> dict[str, Any]:
+    return append(contract_id, {
+        "kind": "postcondition",
+        "time": now.isoformat(),
+        "contract": contract_id,
+        "version": version,
+        "id": post_id,
+        "command": command,
+        "exit_code": exit_code,
+        "passed": passed,
+        "output_tail": output_tail,
+    })
+
+
+def decisions(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [r for r in records if r.get("kind", "decision") == "decision"]
+
+
+def postconditions(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [r for r in records if r.get("kind") == "postcondition"]
+
+
 def effects_used(contract_id: str, version: int) -> int:
     """How much of this contract version's budget is spent: allowed, budgeted effects."""
     return sum(
-        1 for r in read_records(log_path(contract_id))
+        1 for r in decisions(read_records(log_path(contract_id)))
         if r.get("version") == version and r.get("allowed") and r.get("effect") in BUDGETED_EFFECTS
     )
 
