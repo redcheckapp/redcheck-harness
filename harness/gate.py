@@ -21,7 +21,6 @@ Rules:
 
 from __future__ import annotations
 
-import re
 import shlex
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -29,7 +28,7 @@ from fnmatch import fnmatch
 from pathlib import Path, PurePosixPath
 
 from . import evidence
-from .contract import AGENT_INSTRUCTION_FILES, EFFECTS, SHELL_METACHARACTERS, Contract, ContractError, load_contract
+from .contract import AGENT_INSTRUCTION_FILES, EFFECTS, Contract, ContractError, load_contract
 from .state import active_contract_path, drafts_dir, state_dir
 
 NO_EFFECT = "none"  # tools that only talk to the person or plan (no effect on the world)
@@ -46,7 +45,6 @@ AGENT_CONFIG_PATTERNS = (
     "*/.claude/settings.json", "*/.claude/settings.local.json", "*/.claude.json", "*/.mcp.json",
 )
 # Shell wildcards expand into file names the gate never sees.
-WILDCARDS = re.compile(r"[*?\[\]{}]")
 
 
 @dataclass(frozen=True)
@@ -128,6 +126,88 @@ def _allowed_command(command: str, allowed: tuple[str, ...]) -> bool:
     return any(command == a or command.startswith(a + " ") for a in allowed)
 
 
+UNQUOTED_OPERATORS = set(";&|<>()\n")
+WILDCARD_CHARACTERS = set("*?[]{}")
+EXPANSIONS = set("$`")
+
+
+def _shell_hazard(command: str) -> str | None:
+    """Read the command the way the shell would and report anything that could run more than
+    the gate sees. Quotes matter: inside single quotes nothing is special; inside double quotes
+    only $ and ` still expand; outside quotes operators, expansions and wildcards are all live."""
+    quote = None
+    escaped = False
+    for char in command:
+        if escaped:
+            escaped = False
+            continue
+        if quote == "'":
+            if char == "'":
+                quote = None
+            continue
+        if char == "\\":
+            escaped = True
+        elif char in EXPANSIONS:
+            return (f"'{char}' makes the shell run or expand something the gate never sees, even inside double quotes. "
+                    "Write the value out, or use single quotes.")
+        elif quote == '"':
+            if char == '"':
+                quote = None
+        elif char in "'\"":
+            quote = char
+        elif char in UNQUOTED_OPERATORS:
+            return ("Commands with shell operators (; & | < > ( ) or a line break) outside quotes are never run: "
+                    "they can hide extra actions. Run each command on its own.")
+        elif char in WILDCARD_CHARACTERS:
+            return (f"'{char}' outside quotes is a wildcard, which the shell turns into file names the gate never sees. "
+                    "Name each file explicitly.")
+    if quote or escaped:
+        return "The command has an unclosed quote or a trailing backslash, so the gate can't tell what it would run."
+    return None
+
+
+# git subcommands that print file contents. Run without naming files, they could show
+# files the agent may not read (`git log -p` prints the whole history of every file).
+GIT_CONTENT_COMMANDS = {"show", "diff", "grep", "blame", "cat-file", "archive"}
+GIT_PATCH_FLAGS = {"-p", "-u", "--patch", "--patch-with-stat", "--patch-with-raw", "--cc", "-c", "--full-diff"}
+GIT_NAMES_ONLY_FLAGS = {"--stat", "--name-only", "--name-status", "--numstat", "--shortstat", "--no-patch", "-s", "--quiet"}
+
+
+def _git_shows_content(words: list[str]) -> bool:
+    sub_command, flags = words[1], [w for w in words[2:] if w.startswith("-")]
+    patch = any(f in GIT_PATCH_FLAGS or f.startswith(("-U", "-L", "--word-diff", "--unified")) for f in flags)
+    if sub_command in ("log", "whatchanged"):
+        return patch
+    if sub_command in ("show", "diff"):
+        return patch or not any(f.split("=")[0] in GIT_NAMES_ONLY_FLAGS for f in flags)
+    return sub_command in GIT_CONTENT_COMMANDS
+
+
+def _check_git_content(words: list[str], cwd: Path, contract: Contract) -> str | None:
+    """A git command that prints file contents must name those files after `--`, and each must be readable."""
+    if len(words) < 2 or words[0] != "git" or not _git_shows_content(words):
+        return None
+    named = words[words.index("--") + 1:] if "--" in words else []
+    if words[1] in ("show", "cat-file") and not named:
+        # `git show HEAD:src/a.ts` names its file too
+        named = [w.split(":", 1)[1] for w in words[2:] if not w.startswith("-") and ":" in w]
+        if len(named) != len([w for w in words[2:] if not w.startswith("-")]):
+            named = []
+    hint = (f"'git {words[1]}' like this can print the contents of files {contract.id} doesn't let you read. "
+            f"Name the files after '--' (for example 'git {words[1]} -- src/a.ts'), or list names first with --name-only.")
+    if not named:
+        return hint
+    root = Path(contract.scope.root).resolve()
+    for name in named:
+        path = (cwd / name).resolve()
+        if name.startswith(":") or path.is_dir() or not _inside(path, root):
+            return f"'{name}' is not a single file inside {contract.id}'s root. {hint}"
+        problem = _secret(path) or _forbidden(path, contract)
+        if problem:
+            return problem
+    return None
+
+
 def _check_arguments(command: str, cwd: Path, contract: Contract) -> str | None:
     """An allowed command must not point at secrets, forbidden or protected paths."""
     try:
@@ -135,9 +215,6 @@ def _check_arguments(command: str, cwd: Path, contract: Contract) -> str | None:
     except ValueError as exc:
         return f"The command's quoting can't be parsed ({exc}), so it is not run."
     for word in words[1:]:
-        if WILDCARDS.search(word):
-            return (f"'{word}' has wildcards (* ? [ ] {{ }}), which the shell turns into file names "
-                    "the gate never sees. Name each file explicitly.")
         value = word.split("=", 1)[1] if word.startswith("-") and "=" in word else word
         if not value or value.startswith("-"):
             continue
@@ -145,7 +222,7 @@ def _check_arguments(command: str, cwd: Path, contract: Contract) -> str | None:
         problem = _secret(path) or _forbidden(path, contract) or _protected(path)
         if problem:
             return f"The argument '{word}' points at a path the agent can't touch. {problem}"
-    return None
+    return _check_git_content(words, cwd, contract)
 
 
 def deny(reason: str) -> Decision:
@@ -211,9 +288,9 @@ def decide(action: Action, contract: Contract | None, now: datetime, why_no_cont
 
     if action.effect == "run":
         command = (action.command or "").strip()
-        if SHELL_METACHARACTERS.search(command):
-            return deny("Commands with shell operators (; & | < > ` $) are never run: they can hide extra actions. "
-                        "Run each command on its own.")
+        hazard = _shell_hazard(command)
+        if hazard:
+            return deny(hazard)
         cwd = Path(action.cwd or ".").resolve()
         if not _inside(cwd, root):
             return deny(f"Commands may only run inside {contract.id}'s root ({root}), not in '{cwd}'.")

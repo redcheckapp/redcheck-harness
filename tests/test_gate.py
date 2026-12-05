@@ -188,19 +188,99 @@ class CommandArgumentsTest(GateTestCase):
         self.assertDenied(self.run_action("cat ~/.ssh/id_rsa"), "looks like a secret")
 
     def test_forbidden_path_as_argument(self):
-        self.assertDenied(self.run_action("git diff nginx.conf"), "forbidden by C-0001")
+        self.assertDenied(self.run_action("git add nginx.conf"), "forbidden by C-0001")
 
     def test_forbidden_path_inside_an_option(self):
         self.assertDenied(self.run_action("git diff --output=nginx.conf"), "forbidden by C-0001")
 
     def test_wildcards_are_denied(self):
-        self.assertDenied(self.run_action("cat .e*"), "wildcards")
+        self.assertDenied(self.run_action("cat .e*"), "wildcard")
 
     def test_harness_state_as_argument(self):
         self.assertDenied(self.run_action(f"cat {active_contract_path()}"), "harness state")
 
     def test_commit_message_is_not_mistaken_for_a_path(self):
         self.assertAllowed(self.run_action('git commit -m "fix: update the env docs"'))
+
+
+class QuotingTest(GateTestCase):
+    """The gate reads quotes the way the shell does: quoted text is text, not operators."""
+
+    def setUp(self):
+        super().setUp()
+        self.activate()
+
+    def run_action(self, command):
+        return Action("run", "Bash", command=command, cwd=str(self.project))
+
+    def test_operators_inside_quotes_are_text(self):
+        self.assertAllowed(self.run_action('git commit -m "fix: link <label> to <input> | a11y; part 1"'))
+        self.assertAllowed(self.run_action("git commit -m 'costs $5 & takes `time`'"))
+
+    def test_multi_line_message_inside_quotes(self):
+        self.assertAllowed(self.run_action('git commit -m "fix: one\n\nlonger body"'))
+
+    def test_wildcards_inside_quotes_are_text(self):
+        self.assertAllowed(self.run_action('git commit -m "why? [draft] {wip} *really*"'))
+
+    def test_expansion_still_works_inside_double_quotes(self):
+        self.assertDenied(self.run_action('git commit -m "$(cat .env)"'), "even inside double quotes")
+        self.assertDenied(self.run_action('git commit -m "`whoami`"'), "even inside double quotes")
+
+    def test_operators_outside_quotes(self):
+        for command in ('git commit -m "ok"; rm -rf src', "npm run test > out.txt", "npm run test\nrm x",
+                        'git commit -m "a" "b"&', "git add (src)"):
+            with self.subTest(command):
+                self.assertDenied(self.run_action(command), "shell operators")
+
+    def test_escaped_operator_is_text(self):
+        self.assertAllowed(self.run_action("git commit -m fix\\;done"))
+
+    def test_quote_closing_and_reopening(self):
+        self.assertDenied(self.run_action("git commit -m 'safe' ; rm x"), "shell operators")
+
+    def test_unclosed_quote(self):
+        self.assertDenied(self.run_action('git commit -m "never closed'), "unclosed quote")
+
+
+class GitContentTest(GateTestCase):
+    """Git commands that print file contents must name readable files."""
+
+    def setUp(self):
+        super().setUp()
+        self.activate(lambda c: c["authority"]["commands"].extend(["git log", "git show", "git grep"]))
+        (self.project / "src" / "components" / "A.tsx").write_text("x", encoding="utf-8")
+
+    def run_action(self, command):
+        return Action("run", "Bash", command=command, cwd=str(self.project))
+
+    def test_whole_history_with_patches_is_denied(self):
+        self.assertDenied(self.run_action("git log -p"), "Name the files after '--'")
+
+    def test_plain_log_shows_no_content(self):
+        self.assertAllowed(self.run_action("git log --oneline -5"))
+
+    def test_diff_needs_named_files(self):
+        self.assertDenied(self.run_action("git diff"), "Name the files")
+        self.assertAllowed(self.run_action("git diff -- src/components/A.tsx"))
+
+    def test_names_only_is_fine(self):
+        self.assertAllowed(self.run_action("git diff --name-only"))
+        self.assertAllowed(self.run_action("git show --stat HEAD"))
+
+    def test_forbidden_file_after_double_dash(self):
+        self.assertDenied(self.run_action("git log -p -- nginx.conf"), "forbidden by C-0001")
+
+    def test_directory_is_not_a_file(self):
+        self.assertDenied(self.run_action("git diff -- src"), "not a single file")
+
+    def test_show_with_revision_and_path(self):
+        self.assertAllowed(self.run_action("git show HEAD:src/components/A.tsx"))
+        self.assertDenied(self.run_action("git show HEAD:nginx.conf"), "forbidden by C-0001")
+        self.assertDenied(self.run_action("git show HEAD"), "Name the files")
+
+    def test_grep_without_files(self):
+        self.assertDenied(self.run_action("git grep TOKEN"), "Name the files")
 
 
 class ProtectedPathsTest(GateTestCase):

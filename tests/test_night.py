@@ -122,6 +122,8 @@ class NightLoopTest(NightTestCase):
         run.run()
         self.assertIn("Nobody will answer questions", self.agent.prompts[0])
         self.assertIn("specs/good.md", self.agent.prompts[0])
+        self.assertIn("npm run lint, npm run test", self.agent.prompts[0])
+        self.assertIn("You may write only: src/utils/*", self.agent.prompts[0])
 
     def test_too_many_failures_in_a_row_stop_the_night(self):
         run = self.night(["bad", "lazy", "good"], max_consecutive_failures=2)

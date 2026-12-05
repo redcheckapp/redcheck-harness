@@ -64,6 +64,8 @@ Our hook is the gate. Claude Code tells it which tool the model wants to use and
 
 When the action fits the contract, the gate stays silent and Claude Code carries on with its usual permissions. When it doesn't, the gate answers "deny" with a reason.
 
+Commands get the closest look, because one command line can hide several actions. The gate reads quotes the way the shell does: a `;` or `<label>` inside a quoted commit message is just text, but `$` and backticks still run things even inside double quotes, so those are denied. Git commands that print file contents (`diff`, `show`, `log -p`, `grep`) must name their files after `--`, so they can't show a file the contract forbids. The gate still can't see inside a program it allows: `npm run test` runs whatever the tests do. That is what the agent's own sandbox is for.
+
 ### What the model sees
 
 The model doesn't know there is a gate. When something is denied, it gets the reason back as the result of the tool, like any other error:
