@@ -65,7 +65,7 @@ Same mechanism, different configuration:
 
 - [x] **0. Hand-written mini loop** — `learn/agent_loop/`: the loop, read-only tools and a scripted stand-in model, to see what a harness is. For learning only; we don't connect a real model to it, since in practice we plug into existing harnesses. Run `python3 -m learn.agent_loop.demo`.
 - [x] **1. Contract format** — `harness/contract.py` validates contracts (examples in `examples/`). Try `python3 -m harness.contract examples/contract-day.json`.
-- [ ] **2. The gate** — a `PreToolUse` hook that enforces the contract (Claude Code adapter).
+- [x] **2. The gate** — `harness/gate.py` decides each action against the active contract (`~/.redcheck-harness/active.json`); `adapters/claude_code/` plugs it into Claude Code as a `PreToolUse` hook.
 - [ ] **3. Evidence** — a log of every gate decision.
 - [ ] **4. Day sprint** — applied to a real change in another RedCheck repo.
 - [ ] **5. Night sprint** — loop without in-session state, `state.json`, morning report.
