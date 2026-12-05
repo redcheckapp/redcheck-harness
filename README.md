@@ -1,82 +1,82 @@
 # redcheck-harness
 
-Harness agnóstico del agente para RedCheck: **specs y contratos** que se hacen cumplir **fuera del modelo**, con **sprints diurnos y nocturnos**.
+Agent-agnostic harness for RedCheck: **specs and contracts** enforced **outside the model**, with **day and night sprints**.
 
-Este repo se construye paso a paso, a mano, para aprender cómo funciona un harness por dentro.
+This repo is built step by step, by hand, to learn how a harness works from the inside.
 
-> Una **spec** dice qué se espera. Un **contrato** dice qué está autorizado a ocurrir, por quién, con qué límites y hasta cuándo.
-> — idea tomada de [Yema](https://github.com/gonzalezpazmonica/yema)
+> A **spec** says what is expected. A **contract** says what is authorized to happen, by whom, within which limits and until when.
+> — idea taken from [Yema](https://github.com/gonzalezpazmonica/yema)
 
 ---
 
-## Qué es un harness
+## What is a harness
 
-Un modelo (Claude, Gemini, GPT, un modelo local…) solo recibe texto y devuelve texto. **El harness es el programa que lo rodea y lo convierte en un agente.**
+A model (Claude, Gemini, GPT, a local model…) only takes text in and returns text. **The harness is the program around it that turns it into an agent.**
 
 ```
           ┌──────────────────── HARNESS ────────────────────┐
-persona ─►│ 1. contexto: qué instrucciones y ficheros le das│
-          │ 2. bucle:   modelo pide herramienta → la ejecuto│◄──► modelo
-          │             → le devuelvo el resultado → repite │
-          │ 3. control: qué se le permite hacer (permisos)  │
-          │ 4. estado:  qué sobrevive entre sesiones        │
+person ──►│ 1. context: which instructions and files it gets│
+          │ 2. loop:    model asks for a tool → I run it    │◄──► model
+          │             → I return the result → repeat      │
+          │ 3. control: what it is allowed to do            │
+          │ 4. state:   what survives between sessions      │
           └─────────────────────────────────────────────────┘
 ```
 
-Claude Code, Codex u OpenCode son harnesses completos.
+Claude Code, Codex and OpenCode are full harnesses.
 
-## Qué significa "agnóstico del agente" aquí
+## What "agent-agnostic" means here
 
-No reescribimos el bucle de cada herramienta. Escribimos una **capa propia** (specs, contratos, puerta, evidencia, sprints) y la enchufamos a cualquier harness mediante **adaptadores**:
+We don't rewrite each tool's loop. We write **our own layer** (specs, contracts, gate, evidence, sprints) and plug it into any harness through **adapters**:
 
 ```
-            spec + contrato (aprobado por una persona)
+            spec + contract (approved by a person)
                           │
                           ▼
-   ┌──────────────── núcleo (Python stdlib) ────────────────┐
-   │ validador · puerta (decide cada efecto) · evidencia     │
+   ┌──────────────── core (Python stdlib) ──────────────────┐
+   │ validator · gate (decides every effect) · evidence      │
    └───────────────┬───────────────────┬────────────────────┘
                    │                   │
-         adaptador Claude Code   adaptador Codex / OpenCode / …
+         Claude Code adapter    Codex / OpenCode / … adapter
 ```
 
-El núcleo solo necesita que el harness le entregue cada intento de usar una herramienta (`tool_name`, `tool_input`, `cwd`) y aceptar un "sí" o un "no".
+The core only needs the harness to hand it every attempt to use a tool (`tool_name`, `tool_input`, `cwd`) and to accept a "yes" or a "no".
 
-## Specs y contratos
+## Specs and contracts
 
-- **Spec (SDD):** qué hay que construir y cómo se verifica.
-- **Contrato:** propósito, ámbito (dónde puede escribir), efectos permitidos y prohibidos, órdenes exactas, presupuesto, caducidad y postcondiciones con evidencia.
+- **Spec (SDD):** what has to be built and how it is verified.
+- **Contract:** purpose, scope (where it can write), allowed and forbidden effects, exact commands, budget, expiry, and postconditions with evidence.
 
-El contrato no depende de la buena voluntad del modelo: lo aplica la **puerta**, código que está fuera del modelo y que falla cerrado.
+The contract does not rely on the model's good will: it is enforced by the **gate**, code that lives outside the model and fails closed.
 
-## Sprints diurnos y nocturnos
+## Day and night sprints
 
-El mismo mecanismo con distinta configuración:
+Same mechanism, different configuration:
 
-| | Diurno | Nocturno |
+| | Day | Night |
 |---|---|---|
-| Persona | Presente, conversa y aprueba | Ausente; aprueba el contrato antes |
-| Bucle | Sesión interactiva | Un agente nuevo por tarea, estado en ficheros |
-| Riesgo | Hasta remoto, aprobando por efecto | Solo tareas seguras, ramas `agent/*`, PR en borrador, nada remoto |
-| Límites | Flexibles | Caducidad por la mañana, presupuesto, máximo de fallos |
-| Salida | El trabajo hecho | Informe de mañana con evidencia y decisiones pendientes |
+| Person | Present, talks and approves | Away; approves the contract beforehand |
+| Loop | Interactive session | A fresh agent per task, state in files |
+| Risk | Up to remote actions, approved per effect | Only safe tasks, `agent/*` branches, draft PRs, nothing remote |
+| Limits | Flexible | Expires in the morning, budget, maximum failures |
+| Output | The work done | Morning report with evidence and pending decisions |
 
-## Hoja de ruta (iterativa)
+## Roadmap (iterative)
 
-- [ ] **0. Mini-bucle a mano** — ~100 líneas para ver qué es un harness: llamar al modelo, ejecutar herramientas, devolver resultados. Solo para aprender.
-- [ ] **1. Formatos** — esquema de spec y de contrato, más un validador.
-- [ ] **2. La puerta** — hook `PreToolUse` que aplica el contrato (adaptador Claude Code).
-- [ ] **3. Evidencia** — registro de cada decisión de la puerta.
-- [ ] **4. Sprint diurno** — aplicado a un cambio real en otro repo de RedCheck.
-- [ ] **5. Sprint nocturno** — bucle sin estado en sesión, `state.json`, informe de mañana.
-- [ ] **6. Segundo adaptador** — Codex u OpenCode, para demostrar que es agnóstico.
+- [ ] **0. Hand-written mini loop** — ~100 lines to see what a harness is: call the model, run tools, return results. For learning only.
+- [ ] **1. Formats** — spec and contract schemas, plus a validator.
+- [ ] **2. The gate** — a `PreToolUse` hook that enforces the contract (Claude Code adapter).
+- [ ] **3. Evidence** — a log of every gate decision.
+- [ ] **4. Day sprint** — applied to a real change in another RedCheck repo.
+- [ ] **5. Night sprint** — loop without in-session state, `state.json`, morning report.
+- [ ] **6. Second adapter** — Codex or OpenCode, to prove it is agnostic.
 
-## Referencias
+## References
 
-- [Savia](https://github.com/gonzalezpazmonica/savia): metaorquestadora; ver la skill `overnight-sprint` y la propuesta SE-226 (bucle sin estado en sesión).
-- [Yema](https://github.com/gonzalezpazmonica/yema): harness de contratos con puerta fuera del modelo.
-- [Gentleman Programming](https://github.com/Gentleman-Programming): `gentle-ai`, `agent-teams-lite` (SDD con subagentes), `engram` (memoria), ODD.
+- [Savia](https://github.com/gonzalezpazmonica/savia): meta-orchestrator; see the `overnight-sprint` skill and proposal SE-226 (stateless session loop).
+- [Yema](https://github.com/gonzalezpazmonica/yema): contract harness with a gate outside the model.
+- [Gentleman Programming](https://github.com/Gentleman-Programming): `gentle-ai`, `agent-teams-lite` (SDD with sub-agents), `engram` (memory), ODD.
 
-## Requisitos
+## Requirements
 
-Python 3.10+ sin dependencias externas (salvo el SDK del proveedor de modelo en la iteración 0).
+Python 3.10+ with no external dependencies (except the model provider's SDK in iteration 0).

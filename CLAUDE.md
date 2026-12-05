@@ -1,12 +1,13 @@
 # redcheck-harness
 
-Harness agnóstico del agente para RedCheck (specs + contratos aplicados fuera del modelo, sprints diurnos y nocturnos). Ver `README.md` para el mapa y la hoja de ruta.
+Agent-agnostic harness for RedCheck (specs + contracts enforced outside the model, day and night sprints). See `README.md` for the map and the roadmap.
 
-## Cómo trabajamos en este repo
+## How we work in this repo
 
-- Es un proyecto **de aprendizaje**: se construye iterativamente y a mano con el usuario. Avanza una iteración de la hoja de ruta cada vez, explicando el porqué de cada pieza antes de escribirla. No adelantes iteraciones ni generes código de golpe.
-- El núcleo es **Python 3.10+ solo con la librería estándar**. Nada de dependencias salvo acuerdo explícito (excepción prevista: el SDK del proveedor de modelo en la iteración 0).
-- Lo específico de cada harness (Claude Code, Codex, OpenCode…) va en `adaptadores/`, nunca en el núcleo.
-- La puerta falla cerrado: ante un error o algo ambiguo, deniega.
-- El agente nunca puede aprobar ni ampliar sus propios contratos.
-- Repo **público**: nada de secretos, datos reales ni rutas personales en el código.
+- Everything in the repo is written **in English**: code, comments, docs, commit messages.
+- This is a **learning project**: it is built iteratively and by hand with the user. Move forward one roadmap iteration at a time, explaining why each piece exists before writing it. Don't jump ahead or generate code all at once.
+- The core is **Python 3.10+ using only the standard library**. No dependencies unless explicitly agreed (planned exception: the model provider's SDK in iteration 0).
+- Anything specific to a harness (Claude Code, Codex, OpenCode…) goes in `adapters/`, never in the core.
+- The gate fails closed: on any error or ambiguity, it denies.
+- The agent can never approve or widen its own contracts.
+- **Public** repo: no secrets, real data or personal paths in the code.
