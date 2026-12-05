@@ -22,6 +22,24 @@ model ──asks──► agent (Claude Code / Codex / OpenCode) ──hook─�
 - **Evidence.** Every decision is logged and chained by hash, so a changed or deleted line shows. Each allowed change spends budget from the contract; reads are free.
 - **Limits.** The gate can't see inside a program it allows (`npm run test` runs whatever the tests do). Pair it with the agent's own sandbox.
 
+## Setup in a workspace
+
+Clone the harness next to the repos it will govern, then connect each repo the agent works on:
+
+```
+workspace/
+├── redcheck-harness/
+├── redcheck-frontend/   ← python3 -m harness connect ../redcheck-frontend
+└── redcheck-backend/    ← python3 -m harness connect ../redcheck-backend
+```
+
+`connect` adds the gate as a hook in that repo's `.claude/settings.local.json` (gitignored, keeps what's already there). From then on:
+
+- Open the agent **inside the repo** (`cd redcheck-frontend && claude`). A session started at the workspace root doesn't load that repo's settings and isn't gated.
+- Restart sessions that were already open, since Claude Code loads hooks at startup.
+- Without an active contract the agent can only read. Contracts and evidence live in `~/.redcheck-harness/` (set `REDCHECK_HARNESS_HOME` to move it).
+- `python3 -m harness disconnect <repo>` removes the hook.
+
 ## Day and night sprints
 
 | | Day | Night |
