@@ -110,7 +110,7 @@ Same mechanism, different configuration:
 - [x] **3. Evidence**: `harness/evidence.py` keeps a hash-chained log of every gate decision and enforces each contract's budget. Check it with `python3 -m harness evidence <contract-id>`.
 - [x] **4. Day sprint**: first real sprint on `redcheck-frontend` (linking form labels to their fields, contract C-0003). `python3 -m harness connect <repo>` plugs the gate into a repo, and `python3 -m harness check` runs the contract's postconditions and prints the closing report.
 - [x] **5. Night sprint**: `harness/night.py` works through a plan (`examples/night-plan.json`) under a night contract: a fresh agent per task on its own branch, state in `state.json` so a crashed night carries on, postconditions run by the harness, and a `report.md` for the morning. Run it with `python3 -m harness night <plan.json>`.
-- [ ] **6. Second adapter**: Codex or OpenCode, to prove it is agnostic.
+- [x] **6. Second adapter**: `adapters/codex/` plugs the same gate into Codex. The core didn't change, except for one agent-neutral addition: `evaluate_all`, for a single tool call that touches several files (Codex's `apply_patch`), which passes only if every file passes. Tested against Codex's documented hook payloads; night sprints with `codex exec` are still to do.
 
 ## References
 

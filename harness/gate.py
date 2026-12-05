@@ -232,18 +232,38 @@ def decide(action: Action, contract: Contract | None, now: datetime, why_no_cont
 
 def evaluate(action: Action, now: datetime | None = None) -> Decision:
     """Load the active contract, decide, and record the decision. What adapters call."""
+    return evaluate_all([action], now)
+
+
+def evaluate_all(actions: list[Action], now: datetime | None = None) -> Decision:
+    """Decide one tool call that acts on several things at once (e.g. a patch touching
+    three files). It passes only if every part passes. If one part is denied, the call
+    doesn't run, so every part is recorded as denied and no budget is spent."""
     now = now or datetime.now(timezone.utc)
     contract, why = load_active_contract(now)
+    if not actions:
+        return Decision(False, "The tool call names nothing the gate can check, so it is denied.")
     used = evidence.effects_used(contract.id, contract.version) if contract else 0
-    decision = decide(action, contract, now, why, used)
-    evidence.record_decision(
-        now,
-        contract.id if contract else None,
-        contract.version if contract else None,
-        action.tool,
-        action.effect,
-        action.path or action.command or "",
-        decision.allowed,
-        decision.reason,
-    )
-    return decision
+    decisions = []
+    for action in actions:
+        decision = decide(action, contract, now, why, used)
+        decisions.append(decision)
+        if decision.allowed and action.effect in evidence.BUDGETED_EFFECTS:
+            used += 1  # later parts of the same call see the budget this one would spend
+    denied = next((d for d in decisions if not d.allowed), None)
+    for action, decision in zip(actions, decisions):
+        if denied and decision.allowed:
+            decision = Decision(False, f"part of one call with a denied action: {denied.reason}")
+        evidence.record_decision(
+            now,
+            contract.id if contract else None,
+            contract.version if contract else None,
+            action.tool,
+            action.effect,
+            action.path or action.command or "",
+            decision.allowed,
+            decision.reason,
+        )
+    if denied:
+        return denied
+    return decisions[-1] if len(decisions) == 1 else Decision(True, f"all {len(decisions)} parts allowed")
