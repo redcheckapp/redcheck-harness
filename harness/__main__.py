@@ -34,6 +34,7 @@ from . import evidence as ev
 from .checks import run_postconditions
 from .contract import EFFECTS, Contract, ContractError, load_contract
 from .gate import HARNESS_CODE, active_contract_path, drafts_dir, load_active_contract
+from .memory import DISCARDED, REVIEWED, UNREVIEWED, memory_dir, notes, set_status
 from .spec import SpecError, binding_problems, load_spec
 
 HOOK_COMMAND = f"python3 -I {HARNESS_CODE / 'adapters' / 'claude_code' / 'hook.py'}"
@@ -247,6 +248,13 @@ def connect(repo: str) -> int:
         if not any(_is_our_hook(event, e) for e in entries):
             entries.append(json.loads(json.dumps(entry)))  # a copy, never the shared constant
             added.append(event)
+    # Claude Code only lets a session write inside its own folder, unless told otherwise. The memory
+    # folder lives in the harness state; listing it here makes it reachable, and the gate still decides.
+    notes = str(memory_dir(str(path.parent.parent)))
+    directories = data.setdefault("permissions", {}).setdefault("additionalDirectories", [])
+    if notes not in directories:
+        directories.append(notes)
+        added.append("memory folder")
     if not added:
         print(f"Already connected: {path}")
         return 0
@@ -274,6 +282,15 @@ def disconnect(repo: str) -> int:
             hooks[event] = kept
         else:
             del hooks[event]
+    notes = str(memory_dir(str(path.parent.parent)))
+    permissions = data.get("permissions", {})
+    if notes in permissions.get("additionalDirectories", []):
+        permissions["additionalDirectories"].remove(notes)
+        if not permissions["additionalDirectories"]:
+            del permissions["additionalDirectories"]
+        if not permissions:
+            del data["permissions"]
+        removed = True
     if not removed:
         print("The gate was not connected there.")
         return 0
@@ -390,6 +407,7 @@ def review(night: str | None = None, interactive: bool | None = None, ask: Calla
                 print("  " + session.delete(record).capitalize())
             else:
                 print("  Skipped: it will come up again next time.")
+        review_notes(session.root, ask)
     except ReviewError as exc:
         print(f"Review stopped: {exc}", file=sys.stderr)
         return 1
@@ -399,6 +417,28 @@ def review(night: str | None = None, interactive: bool | None = None, ask: Calla
             print(f"Note: couldn't switch back to {start}.", file=sys.stderr)
     print("\nNothing was pushed.")
     return 0
+
+
+NOTE_CHOICES = {"r": REVIEWED, "d": DISCARDED, "s": None, "": None}
+
+
+def review_notes(root: str, ask: Callable[[str], str]) -> None:
+    """Show the person every unreviewed memory note of the repo: keep it as reviewed, discard it or skip it."""
+    pending = [n for n in notes(root) if n.status == UNREVIEWED]
+    if not pending:
+        return
+    print(f"\n{len(pending)} memory notes the agents left for each other, not reviewed yet:")
+    for number, note in enumerate(pending, 1):
+        print(f"\n[{number}/{len(pending)}] {note.path.name}\n" + "\n".join("  | " + line for line in note.text.splitlines()))
+        answer = None
+        while answer not in NOTE_CHOICES:
+            try:
+                answer = ask("[r]eviewed (agents may trust it), [d]iscard (agents stop seeing it), [s]kip? ").strip().lower()
+            except EOFError:
+                answer = "s"
+        if NOTE_CHOICES[answer]:
+            set_status(root, note.path.name, NOTE_CHOICES[answer])
+            print(f"  Marked {NOTE_CHOICES[answer]}.")
 
 
 def _git_current(root: str) -> str:

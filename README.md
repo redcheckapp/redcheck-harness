@@ -20,6 +20,7 @@ model ──asks──► agent (Claude Code / Codex / OpenCode) ──hook─�
 - **Only a person activates contracts.** An agent can write a draft; activating it requires typing its id at a terminal.
 - **Commands are read like the shell reads them.** Operators outside quotes, `$` and backticks are denied. Git commands that print file contents must name their files.
 - **The agent is told the contract.** When a session starts, a second hook gives the agent a summary of the active contract, so it plans inside the rules instead of learning them one denial at a time. It only informs: the gate still decides.
+- **Memory between sessions.** Agents can leave notes for the next agent, append-only: a new file of at most 150 lines in `~/.redcheck-harness/memory/<repo>/`, never a change to an existing one. They arrive as unreviewed hints until you mark them in `review`.
 - **Evidence.** Every decision is logged and chained by hash, so a changed or deleted line shows. Each allowed change spends budget from the contract; reads are free.
 - **Limits.** The gate can't see inside a program it allows (`npm run test` runs whatever the tests do). Pair it with the agent's own sandbox.
 
@@ -90,7 +91,7 @@ python3 -m harness connect ../my-repo            # plug the gate into a repo (Cl
 python3 -m harness activate contract.json        # a person activates a contract
 python3 -m harness check                         # day: run the postconditions, print the report
 python3 -m harness night plan.json               # night: work through a plan unattended
-python3 -m harness review                        # morning: merge, delete or skip each night branch
+python3 -m harness review                        # morning: merge, delete or skip each night branch, then review notes
 python3 -m harness evidence C-0001               # verify and summarise the evidence log
 python3 -m harness deactivate                    # back to read-only
 ```

@@ -39,7 +39,9 @@ def to_action(event: dict) -> Action:
     if tool in READ_TOOLS:
         return Action("read", tool, path=absolute(tool_input.get(READ_TOOLS[tool])))
     if tool in WRITE_TOOLS:
-        return Action("write", tool, path=absolute(tool_input.get(WRITE_TOOLS[tool])))
+        content = tool_input.get("content") if tool == "Write" else None  # only Write carries the whole file
+        lines = len(content.splitlines()) if isinstance(content, str) else None
+        return Action("write", tool, path=absolute(tool_input.get(WRITE_TOOLS[tool])), lines=lines)
     if tool == "Bash":
         return Action("run", tool, command=str(tool_input.get("command", "")), cwd=cwd)
     if tool in NETWORK_TOOLS or tool.startswith("mcp__"):

@@ -38,3 +38,4 @@ Codex only loads project hooks from trusted projects, and asks you to review new
 - Hosted tools such as web search never reach hooks, so the gate can't see them. Turn them off in Codex for unattended work.
 - Codex's own docs call hooks a guardrail, not a complete enforcement boundary. Pair the gate with Codex's sandbox (`--sandbox workspace-write` or `read-only`) as a second lock.
 - Night sprints don't drive Codex yet (`codex exec`): that needs a live session to get the flags right.
+- Memory notes are denied for now: Codex writes files with patches, and the gate can't yet count a new note's lines from one.
