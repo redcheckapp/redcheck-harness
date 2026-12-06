@@ -145,7 +145,7 @@ class ConnectMemoryTest(MemoryTestCase):
         settings = self.project / ".claude" / "settings.local.json"
         quietly(cli.connect, str(self.project))
         directories = json.loads(settings.read_text(encoding="utf-8"))["permissions"]["additionalDirectories"]
-        self.assertEqual(directories, [str(memory_dir(str(self.project)))])
+        self.assertEqual(directories, [str(self.home / "memory"), str(self.home / "drafts")])
         quietly(cli.disconnect, str(self.project))
         self.assertEqual(json.loads(settings.read_text(encoding="utf-8")), {})
 

@@ -24,6 +24,7 @@ Rules:
 
 from __future__ import annotations
 
+import re
 import shlex
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -33,11 +34,10 @@ from pathlib import Path, PurePosixPath
 from . import evidence
 from .contract import AGENT_INSTRUCTION_FILES, EFFECTS, Contract, ContractError, load_contract
 from .memory import MAX_NOTE_LINES, NOTES_FOLDER, is_note_path, memory_dir
-from .state import active_contract_path, drafts_dir, state_dir
+from .state import HARNESS_CODE, active_contract_path, drafts_dir, state_dir
 
 NO_EFFECT = "none"  # tools that only talk to the person or plan (no effect on the world)
 
-HARNESS_CODE = Path(__file__).resolve().parents[1]  # this redcheck-harness checkout
 EXAMPLE_CONTRACT = HARNESS_CODE / "examples" / "contract-day.json"
 
 SECRET_PATTERNS = (
@@ -124,6 +124,51 @@ def _forbidden(path: Path, contract: Contract | None) -> str | None:
 def _is_agent_instructions(relative: str) -> bool:
     parts = PurePosixPath(relative).parts
     return parts[-1] in AGENT_INSTRUCTION_FILES or ".claude" in parts[:-1]
+
+
+# A session opened at the workspace root runs commands from there. These two forms let it act in a
+# repo without opening the door to compound commands: a bare `cd <dir>`, which has no effect, and
+# exactly `cd <dir> && <one command>`, judged as that command run inside <dir>. Plain path only.
+CD_ALONE = re.compile(r"^cd\s+([A-Za-z0-9._/-]+)\s*$")
+CD_THEN = re.compile(r"^cd\s+([A-Za-z0-9._/-]+)\s*&&\s*(\S.*)$")
+# What a person plans with, by talking to the agent. None of these grants anything: `activate`
+# is not here, and it refuses without an interactive terminal anyway.
+HARNESS_PLANNING = re.compile(r"^python3 -m harness (spec|draft|validate|drafts|status|evidence)( .*)?$")
+
+
+def normalize(action: Action) -> Action:
+    """Undo the `cd` prefix a root session needs, so the rest of the gate judges the real command."""
+    if action.effect != "run" or not action.command:
+        return action
+    command, cwd = action.command.strip(), Path(action.cwd or ".")
+    alone = CD_ALONE.match(command)
+    if alone:
+        return Action(NO_EFFECT, action.tool)
+    then = CD_THEN.match(command)
+    if then:
+        return Action("run", action.tool, command=then.group(2).strip(), cwd=str(cwd / then.group(1)))
+    return action
+
+
+def _harness_planning(action: Action) -> Decision | None:
+    """The harness's own planning commands, from its folder, with or without a contract."""
+    command = (action.command or "").strip()
+    if not HARNESS_PLANNING.match(command) or Path(action.cwd or ".").resolve() != HARNESS_CODE:
+        return None
+    hazard = _shell_hazard(command)
+    if hazard:
+        return deny(hazard)
+    return Decision(True, "a harness planning command (spec, draft, validate...): it grants nothing")
+
+
+def _is_spec_draft(path: Path, contract: Contract | None) -> bool:
+    """A person plans specs by talking to the agent: it may draft one, by day, never the active contract's own."""
+    if path.parent.name != "specs" or path.suffix != ".md" or not (path.parent.parent / ".git").exists():
+        return False  # only <repo>/specs/<name>.md, at the top of a git repo
+    if contract is None:
+        return True
+    own = (Path(contract.scope.root) / contract.spec).resolve()
+    return contract.mode == "day" and path != own
 
 
 def _allowed_command(command: str, allowed: tuple[str, ...]) -> bool:
@@ -278,12 +323,19 @@ def decide(action: Action, contract: Contract | None, now: datetime, why_no_cont
             protected = _protected(path)
             if protected:
                 return deny(protected)
+            if _is_spec_draft(path, contract) and not _forbidden(path, contract):
+                return Decision(True, "a spec draft: it binds nothing until a person activates a contract for it")
 
     if action.effect == "read":
         forbidden = _forbidden(path, contract) if path is not None else None
         if forbidden:
             return deny(forbidden[:-1] + ", even for reading.")
         return Decision(True, "reading is allowed")
+
+    if action.effect == "run":
+        planning = _harness_planning(action)
+        if planning:
+            return planning
 
     if contract is None:
         return deny(_no_contract_hint(why_no_contract, action.effect))
@@ -319,7 +371,8 @@ def decide(action: Action, contract: Contract | None, now: datetime, why_no_cont
             return deny(hazard)
         cwd = Path(action.cwd or ".").resolve()
         if not _inside(cwd, root):
-            return deny(f"Commands may only run inside {contract.id}'s root ({root}), not in '{cwd}'.")
+            return deny(f"Commands may only run inside {contract.id}'s root ({root}), not in '{cwd}'. "
+                        f"From elsewhere, use exactly: cd {root} && <command>")
         if not _allowed_command(command, contract.authority.commands):
             return deny(f"'{command}' is not one of {contract.id}'s commands: {', '.join(contract.authority.commands)}.")
         problem = _check_arguments(command, cwd, contract)
@@ -348,6 +401,7 @@ def evaluate_all(actions: list[Action], now: datetime | None = None) -> Decision
         return Decision(False, "The tool call names nothing the gate can check, so it is denied.")
     used = evidence.effects_used(contract.id, contract.version) if contract else 0
     decisions = []
+    actions = [normalize(action) for action in actions]
     for action in actions:
         decision = decide(action, contract, now, why, used)
         decisions.append(decision)

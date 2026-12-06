@@ -17,10 +17,20 @@ from datetime import datetime
 
 from .contract import EFFECTS, Contract
 from .memory import brief_lines
-from .state import drafts_dir
+from .state import HARNESS_CODE, drafts_dir
 
 GATE_INTRO = ("A gate outside you checks every tool call against the contract below and denies anything outside it, "
               "with a reason.")
+
+
+PLANNING = [
+    "You can plan the work with the person: draft a spec as <repo>/specs/<name>.md (sections Context, Requirements, "
+    "Acceptance criteria as a | Id | Check | How | table of `<command>` exits 0, Out of scope), check it with "
+    f"'cd {HARNESS_CODE} && python3 -m harness spec <path>', and write a contract draft from it with "
+    f"'cd {HARNESS_CODE} && python3 -m harness draft <path> [night]', which leaves scope.write for you to agree "
+    "with the person.",
+    "The person commits the spec and activates the contract in their own terminal. You can never activate it.",
+]
 
 
 def rules(contract: Contract) -> list[str]:
@@ -33,7 +43,9 @@ def rules(contract: Contract) -> list[str]:
     if "run" in contract.authority.effects:
         lines.append(f"The only commands you may run (with arguments): "
                      f"{', '.join(contract.authority.commands) or 'none'}. "
-                     "Run one per call: no ;, &&, | or redirections outside quotes, no $ or backticks.")
+                     "Run one per call: no ;, &&, | or redirections outside quotes, no $ or backticks. "
+                     f"They run inside {contract.scope.root}; from another folder use exactly "
+                     f"'cd {contract.scope.root} && <command>', the only && the gate accepts.")
     else:
         lines.append("You may not run commands.")
     lines.append("Git commands that print file contents (diff, show, log -p, grep) must name the files after '--'; "
@@ -55,8 +67,7 @@ def brief(contract: Contract | None, why_no_contract: str, now: datetime, effect
         return "\n".join([
             "[redcheck-harness] This repo is governed by a gate outside you.",
             f"There is no usable contract ({why_no_contract}), so you may only read.",
-            f"To propose work, write a contract draft as {drafts_dir()}/<id>.json and ask the person to review and "
-            "activate it. You can never activate it yourself.",
+            *PLANNING,
         ])
     left = max(contract.limits.max_effects - effects_used, 0)
     minutes = int((contract.limits.expires_at - now).total_seconds() // 60)

@@ -27,10 +27,10 @@ model ──asks──► agent (Claude Code / Codex / OpenCode) ──hook─�
 
 ## Setup in a workspace
 
-Clone the harness next to the repos it will govern, then connect each repo the agent works on:
+Clone the harness next to the repos it will govern, then connect the workspace root and each repo:
 
 ```
-workspace/
+workspace/               ← python3 -m harness connect ..
 ├── redcheck-harness/
 ├── redcheck-frontend/   ← python3 -m harness connect ../redcheck-frontend
 └── redcheck-backend/    ← python3 -m harness connect ../redcheck-backend
@@ -38,7 +38,8 @@ workspace/
 
 `connect` edits that repo's `.claude/settings.local.json` (gitignored), keeping what's already there: it adds the gate (`PreToolUse`) and the contract brief (`SessionStart`) hooks, lets sessions reach the memory inbox, and sets the model to Opus unless you chose one. Run it again after updating the harness. From then on:
 
-- Open the agent **inside the repo** (`cd redcheck-frontend && claude`). A session started at the workspace root doesn't load that repo's settings and isn't gated.
+- Open the agent at the **workspace root** and talk to it from there. Without a contract it can plan with you: draft specs in `<repo>/specs/`, check them and write contract drafts. With one, it works in the contract's repo, running commands as `cd <repo> && <command>` (the only `&&` the gate accepts). Opening it inside a repo works too.
+- Work on the harness itself in a session opened in `redcheck-harness/`, which is not connected: the gate never lets an agent change the harness's code.
 - Restart sessions that were already open, since Claude Code loads hooks at startup.
 - Without an active contract the agent can only read. Contracts and evidence live in `~/.redcheck-harness/` (set `REDCHECK_HARNESS_HOME` to move it).
 - `python3 -m harness disconnect <repo>` undoes it.

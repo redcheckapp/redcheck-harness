@@ -11,6 +11,9 @@ import os
 from pathlib import Path
 
 
+HARNESS_CODE = Path(__file__).resolve().parents[1]  # this redcheck-harness checkout
+
+
 def state_dir() -> Path:
     """Overridable with REDCHECK_HARNESS_HOME (tests use a temporary folder)."""
     return Path(os.environ.get("REDCHECK_HARNESS_HOME", Path.home() / ".redcheck-harness")).expanduser().resolve()

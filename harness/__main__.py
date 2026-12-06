@@ -34,7 +34,8 @@ from . import evidence as ev
 from .checks import run_postconditions
 from .contract import EFFECTS, Contract, ContractError, load_contract
 from .gate import HARNESS_CODE, active_contract_path, drafts_dir, load_active_contract
-from .memory import NOTES_FOLDER, inbox, memory_dir
+from .memory import NOTES_FOLDER, inbox
+from .state import state_dir
 from .spec import SpecError, binding_problems, load_spec
 
 HOOK_COMMAND = f"python3 -I {HARNESS_CODE / 'adapters' / 'claude_code' / 'hook.py'}"
@@ -231,6 +232,10 @@ HOOKS = {
 }
 
 
+def _state_folders() -> list[str]:
+    return [str(state_dir() / "memory"), str(drafts_dir())]
+
+
 def _planner_model() -> str:
     sys.path.insert(0, str(HARNESS_CODE))  # so adapters/ imports even under python3 -I
     from adapters.claude_code.delegation import PLANNER_MODEL
@@ -254,13 +259,16 @@ def connect(repo: str) -> int:
         if not any(_is_our_hook(event, e) for e in entries):
             entries.append(json.loads(json.dumps(entry)))  # a copy, never the shared constant
             added.append(event)
-    # Claude Code only lets a session write inside its own folder, unless told otherwise. The memory
-    # folder lives in the harness state; listing it here makes it reachable, and the gate still decides.
-    notes = str(memory_dir(str(path.parent.parent)))
+    # Claude Code only lets a session write inside its own folder, unless told otherwise. Notes and
+    # contract drafts live in the harness state; listing them makes them reachable (from a repo or from
+    # the workspace root, which works on several repos), and the gate still decides every write.
     directories = data.setdefault("permissions", {}).setdefault("additionalDirectories", [])
-    if notes not in directories:
-        directories.append(notes)
-        added.append("memory folder")
+    memory_base = state_dir() / "memory"
+    directories[:] = [d for d in directories if Path(d).parent != memory_base]  # per-repo inboxes from older versions
+    for folder in _state_folders():
+        if folder not in directories:
+            directories.append(folder)
+            added.append(f"access to {Path(folder).name}/")
     # Opus plans and decides; it may hand the typing to a cheaper subagent (adapters/claude_code/delegation.py).
     # Only set when the person hasn't chosen a model for this repo already.
     if "model" not in data:
@@ -296,15 +304,15 @@ def disconnect(repo: str) -> int:
     if data.get("model") == _planner_model():
         del data["model"]
         removed = True
-    notes = str(memory_dir(str(path.parent.parent)))
     permissions = data.get("permissions", {})
-    if notes in permissions.get("additionalDirectories", []):
-        permissions["additionalDirectories"].remove(notes)
-        if not permissions["additionalDirectories"]:
-            del permissions["additionalDirectories"]
-        if not permissions:
-            del data["permissions"]
-        removed = True
+    for folder in _state_folders():
+        if folder in permissions.get("additionalDirectories", []):
+            permissions["additionalDirectories"].remove(folder)
+            removed = True
+    if "additionalDirectories" in permissions and not permissions["additionalDirectories"]:
+        del permissions["additionalDirectories"]
+    if "permissions" in data and not permissions:
+        del data["permissions"]
     if not removed:
         print("The gate was not connected there.")
         return 0
