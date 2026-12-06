@@ -1,13 +1,16 @@
 # Claude Code adapter
 
-`hook.py` is a `PreToolUse` hook: Claude Code runs it before every tool call, and it asks the gate (`harness/gate.py`) whether the call fits the active contract.
+Two hooks:
+
+- `hook.py` is a `PreToolUse` hook: Claude Code runs it before every tool call, and it asks the gate (`harness/gate.py`) whether the call fits the active contract.
+- `session_start.py` is a `SessionStart` hook: when a session starts, resumes, is cleared or compacted, it adds a summary of the active contract (`harness/brief.py`) to what the model reads first. It only informs; if the contract changes mid-session, the gate's answers win.
 
 ## Connect it to a project
 
 The easy way, from the redcheck-harness folder:
 
 ```bash
-python3 -m harness connect /path/to/project      # adds the hook to its .claude/settings.local.json
+python3 -m harness connect /path/to/project      # adds both hooks to its .claude/settings.local.json
 python3 -m harness disconnect /path/to/project   # removes it
 ```
 
@@ -21,6 +24,13 @@ Or by hand, in the project's `.claude/settings.json` (shared) or `.claude/settin
         "matcher": "*",
         "hooks": [
           { "type": "command", "command": "python3 -I /absolute/path/to/redcheck-harness/adapters/claude_code/hook.py" }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          { "type": "command", "command": "python3 -I /absolute/path/to/redcheck-harness/adapters/claude_code/session_start.py" }
         ]
       }
     ]

@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Callable, Protocol
 
 from . import evidence
+from .brief import GATE_INTRO, rules
 from .checks import run_postconditions
 from .contract import Contract
 from .state import state_dir
@@ -125,13 +126,8 @@ def build_prompt(task: Task, contract: Contract) -> str:
     if task.notes:
         lines.append(f"Notes from the person who planned tonight: {task.notes}")
     lines += [
-        "A gate checks every action against the contract. If it denies something, do not look for another way "
-        "to do it: skip that part and explain it in your final summary.",
-        f"You may write only: {', '.join(contract.scope.write) or 'nothing'}.",
-        f"The only commands you may run (with arguments): {', '.join(contract.authority.commands) or 'none'}. "
-        "Run one per call: no ;, &&, | or redirections outside quotes.",
-        "Git commands that print file contents (diff, show, log -p, grep) must name the files after '--'; "
-        "use --name-only to list them first.",
+        GATE_INTRO,
+        *rules(contract),
         "You are already on a branch made for this task. Do not switch or create branches, and do not push.",
         "When you finish, run the project's checks, commit your work on this branch, and end with a short summary: "
         "what you did, what is left, and anything the person should review in the morning.",

@@ -48,8 +48,20 @@ class ConnectTest(SprintTestCase):
     def test_connect_adds_the_hook(self):
         code, _ = quietly(cli.connect, str(self.project))
         self.assertEqual(code, 0)
-        hook = self.settings()["hooks"]["PreToolUse"][0]["hooks"][0]
-        self.assertEqual(hook["command"], cli.HOOK_COMMAND)
+        hooks = self.settings()["hooks"]
+        self.assertEqual(hooks["PreToolUse"][0]["hooks"][0]["command"], cli.HOOK_COMMAND)
+        self.assertEqual(hooks["SessionStart"][0]["hooks"][0]["command"], cli.BRIEF_COMMAND)
+
+    def test_connect_completes_a_repo_connected_before_the_brief_existed(self):
+        (self.project / ".claude").mkdir()
+        (self.project / ".claude" / "settings.local.json").write_text(json.dumps({"hooks": {"PreToolUse": [
+            {"matcher": "*", "hooks": [{"type": "command", "command": cli.HOOK_COMMAND}]}]}}), encoding="utf-8")
+        code, out = quietly(cli.connect, str(self.project))
+        self.assertEqual(code, 0)
+        self.assertIn("SessionStart", out)
+        hooks = self.settings()["hooks"]
+        self.assertEqual(len(hooks["PreToolUse"]), 1)
+        self.assertEqual(len(hooks["SessionStart"]), 1)
 
     def test_connect_keeps_existing_settings_and_is_idempotent(self):
         (self.project / ".claude").mkdir()
@@ -60,6 +72,7 @@ class ConnectTest(SprintTestCase):
         settings = self.settings()
         self.assertEqual(settings["permissions"]["allow"], ["Bash(npm run test)"])
         self.assertEqual(len(settings["hooks"]["PreToolUse"]), 1)
+        self.assertEqual(len(settings["hooks"]["SessionStart"]), 1)
 
     def test_disconnect_removes_only_our_hook(self):
         quietly(cli.connect, str(self.project))

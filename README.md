@@ -19,6 +19,7 @@ model ──asks──► agent (Claude Code / Codex / OpenCode) ──hook─�
 - **Fail closed.** No contract means read-only. Any error or ambiguity means deny.
 - **Only a person activates contracts.** An agent can write a draft; activating it requires typing its id at a terminal.
 - **Commands are read like the shell reads them.** Operators outside quotes, `$` and backticks are denied. Git commands that print file contents must name their files.
+- **The agent is told the contract.** When a session starts, a second hook gives the agent a summary of the active contract, so it plans inside the rules instead of learning them one denial at a time. It only informs: the gate still decides.
 - **Evidence.** Every decision is logged and chained by hash, so a changed or deleted line shows. Each allowed change spends budget from the contract; reads are free.
 - **Limits.** The gate can't see inside a program it allows (`npm run test` runs whatever the tests do). Pair it with the agent's own sandbox.
 
@@ -33,7 +34,7 @@ workspace/
 └── redcheck-backend/    ← python3 -m harness connect ../redcheck-backend
 ```
 
-`connect` adds the gate as a hook in that repo's `.claude/settings.local.json` (gitignored, keeps what's already there). From then on:
+`connect` adds two hooks to that repo's `.claude/settings.local.json`: the gate (`PreToolUse`) and the contract brief (`SessionStart`) (gitignored, keeps what's already there). From then on:
 
 - Open the agent **inside the repo** (`cd redcheck-frontend && claude`). A session started at the workspace root doesn't load that repo's settings and isn't gated.
 - Restart sessions that were already open, since Claude Code loads hooks at startup.
@@ -99,7 +100,7 @@ Setup for each one is in its folder under `adapters/`.
 ## Layout
 
 ```
-harness/          core: contract validator, gate, evidence, checks, night loop, CLI
+harness/          core: contract validator, gate, brief, evidence, checks, night loop, CLI
 adapters/         one folder per agent; the only agent-specific code
 examples/         sample contracts and night plan
 learn/agent_loop/ a minimal agent loop, to see what a harness does

@@ -6,7 +6,7 @@
     python3 -m harness status                     what is active right now
     python3 -m harness drafts                     list the drafts agents wrote
     python3 -m harness evidence [<contract-id>]   check the evidence log and summarise it
-    python3 -m harness connect <repo>             plug the gate into a repo (Claude Code hook)
+    python3 -m harness connect <repo>             plug the gate and the brief into a repo (Claude Code hooks)
     python3 -m harness disconnect <repo>          unplug it
     python3 -m harness check                      run the active contract's postconditions and report
     python3 -m harness night <plan.json>          run a night sprint under the active (night) contract
@@ -31,6 +31,7 @@ from .contract import EFFECTS, Contract, ContractError, load_contract
 from .gate import HARNESS_CODE, active_contract_path, drafts_dir, load_active_contract
 
 HOOK_COMMAND = f"python3 -I {HARNESS_CODE / 'adapters' / 'claude_code' / 'hook.py'}"
+BRIEF_COMMAND = f"python3 -I {HARNESS_CODE / 'adapters' / 'claude_code' / 'session_start.py'}"
 
 
 def describe(contract: Contract) -> str:
@@ -172,24 +173,39 @@ def _write_settings(path: Path, data: dict) -> None:
     os.replace(temporary, path)
 
 
-def _is_our_hook(entry: dict) -> bool:
-    return any(h.get("command") == HOOK_COMMAND for h in entry.get("hooks", []))
+# The hooks `connect` adds, per Claude Code event: the gate decides every tool call,
+# the brief tells the agent the contract when a session starts. Only the gate protects;
+# the brief saves the agent from learning the rules one denial at a time.
+HOOKS = {
+    "PreToolUse": {"matcher": "*", "hooks": [{"type": "command", "command": HOOK_COMMAND}]},
+    "SessionStart": {"hooks": [{"type": "command", "command": BRIEF_COMMAND}]},
+}
+
+
+def _is_our_hook(event: str, entry: dict) -> bool:
+    ours = HOOKS[event]["hooks"][0]["command"]
+    return any(h.get("command") == ours for h in entry.get("hooks", []))
 
 
 def connect(repo: str) -> int:
-    """Add the gate as a PreToolUse hook in the repo's local Claude Code settings, keeping what is there."""
+    """Add our hooks to the repo's local Claude Code settings, keeping what is there."""
     path = _settings_path(repo)
     data = _read_settings(path) if path else None
     if data is None:
         return 1
-    pre_tool_use = data.setdefault("hooks", {}).setdefault("PreToolUse", [])
-    if any(_is_our_hook(entry) for entry in pre_tool_use):
+    added = []
+    for event, entry in HOOKS.items():
+        entries = data.setdefault("hooks", {}).setdefault(event, [])
+        if not any(_is_our_hook(event, e) for e in entries):
+            entries.append(json.loads(json.dumps(entry)))  # a copy, never the shared constant
+            added.append(event)
+    if not added:
         print(f"Already connected: {path}")
         return 0
-    pre_tool_use.append({"matcher": "*", "hooks": [{"type": "command", "command": HOOK_COMMAND}]})
     _write_settings(path, data)
-    print(f"Connected. Claude Code sessions started in {path.parent.parent} now go through the gate.")
-    print("Without an active contract they can only read.")
+    print(f"Connected ({', '.join(added)}). Claude Code sessions started in {path.parent.parent} "
+          "now go through the gate and are told the contract when they start.")
+    print("Without an active contract they can only read. Restart sessions that are already open.")
     return 0
 
 
@@ -198,17 +214,23 @@ def disconnect(repo: str) -> int:
     data = _read_settings(path) if path else None
     if data is None:
         return 1
-    pre_tool_use = data.get("hooks", {}).get("PreToolUse", [])
-    kept = [entry for entry in pre_tool_use if not _is_our_hook(entry)]
-    if len(kept) == len(pre_tool_use):
+    hooks = data.get("hooks", {})
+    removed = False
+    for event in HOOKS:
+        entries = hooks.get(event, [])
+        kept = [e for e in entries if not _is_our_hook(event, e)]
+        if len(kept) == len(entries):
+            continue
+        removed = True
+        if kept:
+            hooks[event] = kept
+        else:
+            del hooks[event]
+    if not removed:
         print("The gate was not connected there.")
         return 0
-    if kept:
-        data["hooks"]["PreToolUse"] = kept
-    else:
-        del data["hooks"]["PreToolUse"]
-        if not data["hooks"]:
-            del data["hooks"]
+    if "hooks" in data and not data["hooks"]:
+        del data["hooks"]
     _write_settings(path, data)
     print(f"Disconnected: {path}")
     return 0
