@@ -1,5 +1,7 @@
 """Command line for the person who governs the harness.
 
+    python3 -m harness spec <spec.md>             check a spec and print its sha256
+    python3 -m harness draft <spec.md> [night]    write a contract draft from a spec (day by default)
     python3 -m harness validate <contract.json>   check a contract (or a draft)
     python3 -m harness activate <contract.json>   validate it and make it the active contract
     python3 -m harness deactivate                 stop: back to read-only
@@ -32,6 +34,7 @@ from . import evidence as ev
 from .checks import run_postconditions
 from .contract import EFFECTS, Contract, ContractError, load_contract
 from .gate import HARNESS_CODE, active_contract_path, drafts_dir, load_active_contract
+from .spec import SpecError, binding_problems, load_spec
 
 HOOK_COMMAND = f"python3 -I {HARNESS_CODE / 'adapters' / 'claude_code' / 'hook.py'}"
 BRIEF_COMMAND = f"python3 -I {HARNESS_CODE / 'adapters' / 'claude_code' / 'session_start.py'}"
@@ -40,7 +43,7 @@ BRIEF_COMMAND = f"python3 -I {HARNESS_CODE / 'adapters' / 'claude_code' / 'sessi
 def describe(contract: Contract) -> str:
     return "\n".join([
         f"{contract.id} v{contract.version} ({contract.mode}): {contract.purpose}",
-        f"  Spec:      {contract.spec}",
+        f"  Spec:      {contract.spec} (sha256 {contract.spec_sha256[:12]})",
         f"  Root:      {contract.scope.root}",
         f"  Writes:    {', '.join(contract.scope.write) or '(nothing)'}",
         f"  Forbidden: {', '.join(contract.scope.forbidden) or '(nothing)'}",
@@ -61,11 +64,53 @@ def validate(path: str) -> int:
     return 0
 
 
+def spec(path: str) -> int:
+    try:
+        loaded = load_spec(path)
+    except SpecError as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    print(f"Valid: {loaded.title}\n  sha256: {loaded.sha256}\n  Acceptance criteria:")
+    for criterion in loaded.criteria:
+        print(f"    {criterion.id}: `{criterion.command}` exits 0  ({criterion.check})")
+    return 0
+
+
+def draft(path: str, mode: str = "day") -> int:
+    """Write a contract draft from a spec. The person fills in scope.write, reviews the rest, then activates."""
+    from .draft import DraftError, make_draft, next_id, repo_root, write_draft
+
+    if mode not in ("day", "night"):
+        print(f"Mode must be day or night, not '{mode}'.", file=sys.stderr)
+        return 2
+    spec_path = Path(path).expanduser().resolve()
+    try:
+        loaded = load_spec(spec_path)
+        root = repo_root(spec_path)
+        data = make_draft(loaded, root, spec_path.relative_to(root).as_posix(), mode,
+                          datetime.now(timezone.utc), next_id())
+        target = write_draft(data)
+    except (SpecError, DraftError) as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    print(f"Draft written: {target}")
+    print(f"  {len(data['postconditions'])} postconditions from the spec's acceptance criteria, bound to its sha256.")
+    print("Before activating it:\n  - fill in scope.write: where the agent may write (the draft is invalid until you do)"
+          "\n  - review the commands, the window and the budget")
+    print(f"Then: python3 -m harness validate {target}   and   python3 -m harness activate {target}")
+    return 0
+
+
 def activate(path: str, interactive: bool | None = None, ask: Callable[[str], str] = input) -> int:
     try:
         contract = load_contract(path)
     except ContractError as exc:
         print(exc, file=sys.stderr)
+        return 1
+    problems = binding_problems(contract)
+    if problems:
+        print("Not activated, the contract is not bound to its spec:\n" + "\n".join(f"- {p}" for p in problems),
+              file=sys.stderr)
         return 1
     if interactive is None:
         interactive = sys.stdin.isatty()
@@ -246,6 +291,11 @@ def check() -> int:
     if contract is None:
         print(f"Nothing to check: {why}.", file=sys.stderr)
         return 1
+    problems = binding_problems(contract)
+    if problems:
+        print("Not checking: passing postconditions would not mean the spec is done.\n"
+              + "\n".join(f"- {p}" for p in problems), file=sys.stderr)
+        return 1
     print(f"Checking {contract.id} v{contract.version}: {contract.purpose}\n")
     results = run_postconditions(contract, now)
     for result in results:
@@ -357,7 +407,7 @@ def _git_current(root: str) -> str:
 
 
 def main(argv: list[str]) -> int:
-    commands = {"validate": (validate, 1, 1), "activate": (activate, 1, 1), "deactivate": (deactivate, 0, 0),
+    commands = {"spec": (spec, 1, 1), "draft": (draft, 1, 2), "validate": (validate, 1, 1), "activate": (activate, 1, 1), "deactivate": (deactivate, 0, 0),
                 "status": (status, 0, 0), "drafts": (drafts, 0, 0), "evidence": (evidence, 0, 1),
                 "connect": (connect, 1, 1), "disconnect": (disconnect, 1, 1), "check": (check, 0, 0),
                 "night": (night, 1, 2), "review": (review, 0, 1)}

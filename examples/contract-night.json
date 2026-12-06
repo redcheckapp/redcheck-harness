@@ -3,6 +3,7 @@
   "version": 1,
   "purpose": "Fix the lint warnings in src/utils while nobody is watching",
   "spec": "specs/utils-lint-cleanup.md",
+  "spec_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
   "mode": "night",
   "scope": {
     "root": "/path/to/redcheck-frontend",

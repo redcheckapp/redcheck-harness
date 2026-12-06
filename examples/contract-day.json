@@ -3,6 +3,7 @@
   "version": 1,
   "purpose": "Fix RoutineRow overflowing on narrow screens",
   "spec": "specs/routine-row-overflow.md",
+  "spec_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
   "mode": "day",
   "scope": {
     "root": "/path/to/redcheck-frontend",

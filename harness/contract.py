@@ -34,8 +34,9 @@ AGENT_INSTRUCTION_SAMPLES = AGENT_INSTRUCTION_FILES + (".claude/rules/notes.md",
 SUPPORTED_EXPECT = ("exit 0",)
 ID_PATTERN = re.compile(r"^C-\d{4,}$")
 SHELL_METACHARACTERS = re.compile(r"[;&|<>`$\n]")
+SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 
-TOP_KEYS = ("id", "version", "purpose", "spec", "mode", "scope", "authority", "limits", "postconditions")
+TOP_KEYS = ("id", "version", "purpose", "spec", "spec_sha256", "mode", "scope", "authority", "limits", "postconditions")
 SCOPE_KEYS = ("root", "write", "forbidden")
 AUTHORITY_KEYS = ("effects", "commands")
 LIMITS_KEYS = ("starts_at", "expires_at", "max_effects")
@@ -75,6 +76,7 @@ class Contract:
     version: int
     purpose: str
     spec: str
+    spec_sha256: str
     mode: str
     scope: Scope
     authority: Authority
@@ -169,6 +171,9 @@ def validate(data: Any, now: datetime | None = None) -> list[str]:
         _text(data["purpose"], "purpose", errors)
     if "spec" in data and _text(data["spec"], "spec", errors):
         _relative_path(data["spec"], "spec", errors)
+    if "spec_sha256" in data and (not isinstance(data["spec_sha256"], str) or not SHA256_PATTERN.match(data["spec_sha256"])):
+        errors.append("spec_sha256: must be the spec's SHA-256 in lowercase hex, which binds the contract to that exact "
+                      "version of the spec. Fix: python3 -m harness spec <spec.md> prints it.")
     mode = data.get("mode")
     if "mode" in data and mode not in MODES:
         errors.append(f"mode: '{mode}' is not a mode. Fix: use one of {', '.join(MODES)}.")
@@ -189,9 +194,14 @@ def validate(data: Any, now: datetime | None = None) -> list[str]:
         for pattern in sorted(set(write) & set(forbidden)):
             errors.append(f"scope: '{pattern}' is both writable and forbidden. Fix: keep it in only one list.")
 
-    # The agent must be able to read its own spec. Paths outside scope.write are
-    # already read-only, so a spec never needs to be forbidden to protect it.
+    # The agent must be able to read its own spec, and never change it: it would
+    # rewrite what "done" means. Paths outside scope.write are already read-only,
+    # so keeping the spec out of scope.write is all it takes.
     if isinstance(data.get("spec"), str):
+        hit = next((p for p in write if fnmatch(data["spec"], p)), None)
+        if hit:
+            errors.append(f"spec: '{data['spec']}' matches the writable pattern '{hit}', so the agent could rewrite its "
+                          "own acceptance criteria. Fix: narrow scope.write so it leaves the spec out.")
         hit = next((p for p in forbidden if fnmatch(data["spec"], p)), None)
         if hit:
             errors.append(f"spec: '{data['spec']}' matches the forbidden pattern '{hit}', so the agent could not "
@@ -295,6 +305,7 @@ def parse_contract(data: Any, now: datetime | None = None) -> Contract:
         version=data["version"],
         purpose=data["purpose"],
         spec=data["spec"],
+        spec_sha256=data["spec_sha256"],
         mode=data["mode"],
         scope=Scope(scope["root"], tuple(scope["write"]), tuple(scope["forbidden"])),
         authority=Authority(frozenset(authority["effects"]), tuple(authority["commands"])),

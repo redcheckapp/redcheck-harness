@@ -43,25 +43,34 @@ workspace/
 
 ## Writing a spec and a contract
 
-**Spec**: Markdown in the work repo (e.g. `specs/`), committed before the sprint. The agent reads it; the harness doesn't validate it. A good one has Context, Requirements, Acceptance criteria written as commands (they become postconditions) and Out of scope.
+**Spec**: Markdown in the work repo (e.g. `specs/`), committed before the sprint. It needs a `# ` title and the sections Context, Requirements, Acceptance criteria and Out of scope. The acceptance criteria are a table the harness reads; they become the contract's postconditions:
 
-**Contract**: JSON the gate reads. Start from `examples/contract-day.json`:
+```markdown
+| Id | Check | How |
+|---|---|---|
+| tests-pass | The whole suite passes | `npm run test` exits 0 |
+```
+
+**Contract**: JSON the gate reads. Write a draft from the spec (`python3 -m harness draft specs/x.md [night]`) and fill in `scope.write`, or start from `examples/contract-day.json`:
 
 | Field | What it says |
 |---|---|
 | `id`, `version` | `C-0005`, `1`. Raise the version to amend it; each version has its own budget |
 | `spec`, `purpose`, `mode` | Which spec, in one line, `day` or `night` |
+| `spec_sha256` | The spec's hash. If the spec changes, `activate`, `check` and `night` refuse until a new version of the contract is written |
 | `scope.root` | Absolute path of the repo |
-| `scope.write` | Patterns relative to the root (`src/utils/*.test.ts`). Everything else is read-only |
+| `scope.write` | Patterns relative to the root (`src/utils/*.test.ts`). Everything else is read-only. Never the spec |
 | `scope.forbidden` | Not even readable (`*.env`). Never the spec: the agent must read it |
 | `authority.effects` | `read`, `write`, `run`, `git-local`, `git-remote`, `network`, `publish` |
 | `authority.commands` | Plain commands, arguments allowed after them (`git add` allows `git add src/a.ts`). Commands need `run`, git commands `git-local`, `git push` needs `git-remote` |
 | `limits` | `starts_at`, `expires_at` (with timezone) and `max_effects` (writes and commands; reads are free) |
-| `postconditions` | `{"id", "command", "expect": "exit 0"}`, the spec's acceptance criteria |
+| `postconditions` | `{"id", "command", "expect": "exit 0"}`. Must include every acceptance criterion of the spec |
 
 Night contracts last at most 12 hours and allow nothing remote and no agent instructions. Unknown fields make a contract invalid.
 
 ```bash
+python3 -m harness spec specs/x.md          # checks a spec and prints its sha256
+python3 -m harness draft specs/x.md         # writes a contract draft from it
 python3 -m harness validate contract.json   # lists every error and how to fix it
 python3 -m harness activate contract.json   # asks you to type the id
 python3 -m harness drafts                   # contracts the agent proposed in ~/.redcheck-harness/drafts/

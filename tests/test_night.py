@@ -12,8 +12,11 @@ from adapters.claude_code.agent import ClaudeCodeAgent, allowed_tools
 from harness import evidence
 from harness.contract import parse_contract
 from harness.night import AgentRun, NightError, NightRun, load_plan
+from harness.spec import sha256
+from tests.specs import write_spec
 
 REPO = Path(__file__).resolve().parents[1]
+NIGHT_CRITERIA = (("nothing-broken", "test ! -e broken.txt"),)
 
 
 def git(root, *args):
@@ -57,7 +60,7 @@ class NightTestCase(unittest.TestCase):
         self.root = base / "project"
         (self.root / "specs").mkdir(parents=True)
         for name in ("good", "bad", "lazy", "messy", "denied", "second"):
-            (self.root / "specs" / f"{name}.md").write_text(f"# {name}\n", encoding="utf-8")
+            write_spec(self.root, f"specs/{name}.md", NIGHT_CRITERIA)
         git(self.root, "init", "-q", "-b", "main")
         git(self.root, "config", "user.email", "test@example.com")
         git(self.root, "config", "user.name", "Test")
@@ -83,6 +86,8 @@ class NightTestCase(unittest.TestCase):
         data["scope"]["root"] = str(self.root)
         data["limits"]["starts_at"] = (now - timedelta(hours=1)).isoformat()
         data["limits"]["expires_at"] = (now + timedelta(hours=6)).isoformat()
+        data["spec"] = "specs/good.md"
+        data["spec_sha256"] = sha256(self.root / "specs" / "good.md")
         data["postconditions"] = [{"id": "nothing-broken", "command": "test ! -e broken.txt", "expect": "exit 0"}]
         return parse_contract(data, now)
 

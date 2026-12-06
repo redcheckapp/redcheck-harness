@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+from fnmatch import fnmatch
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -27,6 +28,7 @@ from . import evidence
 from .brief import GATE_INTRO, rules
 from .checks import run_postconditions
 from .contract import Contract
+from .spec import SpecError, binding_problems, load_spec
 from .state import state_dir
 
 # Don't start a task with less time than this left on the contract.
@@ -197,6 +199,16 @@ class NightRun:
                 problems.append(f"{self.root} is not on a branch (detached HEAD).")
         except NightError as exc:
             problems.append(str(exc))
+        problems += binding_problems(contract)
+        for task in self.plan.tasks:
+            try:
+                load_spec(Path(self.root) / task.spec)
+            except SpecError as exc:
+                problems += [f"task {task.id}, spec {task.spec}: {e}" for e in exc.errors]
+            hit = next((p for p in contract.scope.write if fnmatch(task.spec, p)), None)
+            if hit:
+                problems.append(f"task {task.id}: its spec {task.spec} matches the writable pattern '{hit}', so the "
+                                "agent could rewrite it. Narrow scope.write.")
         problems += self.agent.preflight(contract)
         return problems
 

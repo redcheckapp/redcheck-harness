@@ -11,6 +11,7 @@ from pathlib import Path
 
 from harness import __main__ as cli
 from harness.gate import Action, active_contract_path, drafts_dir, evaluate
+from tests.specs import bind
 
 REPO = Path(__file__).resolve().parents[1]
 HOOK = REPO / "adapters" / "claude_code" / "hook.py"
@@ -288,7 +289,7 @@ class ProtectedPathsTest(GateTestCase):
 
     def setUp(self):
         super().setUp()
-        self.activate(lambda c: c["scope"].update(write=["*"], forbidden=[]))
+        self.activate(lambda c: c["scope"].update(write=[".*", ".claude/*"], forbidden=[]))
 
     def test_agent_settings(self):
         self.assertDenied(Action("write", "Edit", path=self.p(".claude/settings.local.json")), "configures the agent itself")
@@ -327,6 +328,7 @@ class ActivationCliTest(GateTestCase):
     def draft(self):
         data = json.loads((REPO / "examples" / "contract-day.json").read_text(encoding="utf-8"))
         data["scope"]["root"] = str(self.project)
+        bind(data, self.project)
         path = self.home / "C-0001.json"
         path.write_text(json.dumps(data), encoding="utf-8")
         return str(path)

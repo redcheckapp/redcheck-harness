@@ -11,6 +11,7 @@ from pathlib import Path
 from harness import __main__ as cli
 from harness import evidence
 from harness.state import active_contract_path
+from tests.specs import bind
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -95,6 +96,7 @@ class CheckTest(SprintTestCase):
         data["scope"]["root"] = str(self.project)
         data["limits"]["starts_at"] = "2020-01-01T00:00:00+00:00"
         data["postconditions"] = postconditions
+        bind(data, self.project)
         active_contract_path().write_text(json.dumps(data), encoding="utf-8")
 
     def test_all_pass(self):
