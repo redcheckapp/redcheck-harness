@@ -81,6 +81,7 @@ python3 -m harness connect ../my-repo            # plug the gate into a repo (Cl
 python3 -m harness activate contract.json        # a person activates a contract
 python3 -m harness check                         # day: run the postconditions, print the report
 python3 -m harness night plan.json               # night: work through a plan unattended
+python3 -m harness review                        # morning: merge, delete or skip each night branch
 python3 -m harness evidence C-0001               # verify and summarise the evidence log
 python3 -m harness deactivate                    # back to read-only
 ```

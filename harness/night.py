@@ -171,7 +171,7 @@ class NightRun:
                     record["status"] = "interrupted"
             self.say(f"Resuming the night in {self.dir}")
         else:
-            self.state = {"contract": self.contract.id, "version": self.contract.version,
+            self.state = {"contract": self.contract.id, "version": self.contract.version, "root": self.root,
                           "agent": self.agent.name, "base_branch": base_branch, "base_commit": base_commit,
                           "started": self.clock().isoformat(), "finished": None, "stopped_because": None,
                           "tasks": {}}
@@ -298,7 +298,7 @@ class NightRun:
         return report
 
 
-def _denials_between(contract_id: str, start: str, end: str) -> list[dict]:
+def denials_between(contract_id: str, start: str, end: str) -> list[dict]:
     records = evidence.decisions(evidence.read_records(evidence.log_path(contract_id)))
     return [r for r in records if not r["allowed"] and start <= r["time"] <= end]
 
@@ -336,7 +336,7 @@ def morning_report(state: dict, contract: Contract) -> str:
         if record.get("error"):
             lines.append(f"- Error: {record['error']}")
         if record.get("started") and record.get("finished"):
-            denials = _denials_between(contract.id, record["started"], record["finished"])
+            denials = denials_between(contract.id, record["started"], record["finished"])
             if denials:
                 lines.append(f"- The gate denied {len(denials)} actions:")
                 lines += [f"  - {d['tool']} `{d['target'][:100]}`: {d['reason'][:160]}" for d in denials[:10]]

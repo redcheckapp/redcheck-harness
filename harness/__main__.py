@@ -10,16 +10,19 @@
     python3 -m harness disconnect <repo>          unplug it
     python3 -m harness check                      run the active contract's postconditions and report
     python3 -m harness night <plan.json>          run a night sprint under the active (night) contract
+    python3 -m harness review [<night-folder>]    in the morning: merge, delete or skip each night branch
 
 Activating needs a person at a terminal: it asks you to type the contract id.
 An agent's tools have no interactive terminal, so an agent can never activate
-a contract, not even one that lets it run python3. Stopping needs no confirmation.
+a contract, not even one that lets it run python3. Reviewing a night needs one
+too, so an agent can never merge its own work. Stopping needs no confirmation.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -285,11 +288,79 @@ def night(plan_path: str, agent_name: str = "claude-code") -> int:
     return 0
 
 
+REVIEW_CHOICES = {"m": "merge", "d": "delete", "s": "skip", "": "skip"}
+
+
+def review(night: str | None = None, interactive: bool | None = None, ask: Callable[[str], str] = input) -> int:
+    """Go through a night's branches with the person: merge, delete or skip each one. Never pushes."""
+    from .review import Review, ReviewError, latest_night
+
+    if interactive is None:
+        interactive = sys.stdin.isatty()
+    if not interactive:
+        print("Reviewing a night needs a person at an interactive terminal. Refused.", file=sys.stderr)
+        return 1
+    folder = Path(night).expanduser() if night else latest_night()
+    if folder is None:
+        print("No night sprints to review.", file=sys.stderr)
+        return 1
+    active, _ = load_active_contract(datetime.now(timezone.utc))
+    try:
+        state = json.loads((folder / "state.json").read_text(encoding="utf-8"))
+        fallback = active.scope.root if active and active.id == state.get("contract") else None
+        session = Review(folder, fallback)
+    except (OSError, json.JSONDecodeError, ReviewError) as exc:
+        print(f"Can't review {folder}: {exc}", file=sys.stderr)
+        return 1
+    problems = session.preflight()
+    if problems:
+        print("Not starting:\n" + "\n".join(f"- {p}" for p in problems), file=sys.stderr)
+        return 1
+
+    print(f"Night {folder.name}: base {state['base_branch']}. Full report: {folder / 'report.md'}")
+    start = session.state["base_branch"]
+    try:
+        start = _git_current(session.root) or start
+        tasks = session.pending()
+        if not tasks:
+            print("Nothing left to review.")
+        for number, (task_id, record) in enumerate(tasks, 1):
+            print(f"\n[{number}/{len(tasks)}] " + session.describe(task_id, record))
+            choice = None
+            while choice is None:
+                try:
+                    answer = ask(f"[m]erge into {session.state['base_branch']}, [d]elete, [s]kip? ").strip().lower()
+                except EOFError:
+                    answer = "s"
+                choice = REVIEW_CHOICES.get(answer)
+            if choice == "merge":
+                ok, detail = session.merge(task_id, record)
+                print(("  Merged: " if ok else "  Not merged: ") + detail)
+            elif choice == "delete":
+                print("  " + session.delete(record).capitalize())
+            else:
+                print("  Skipped: it will come up again next time.")
+    except ReviewError as exc:
+        print(f"Review stopped: {exc}", file=sys.stderr)
+        return 1
+    finally:
+        if _git_current(session.root) != start and subprocess.run(
+                ["git", "switch", start], cwd=session.root, capture_output=True).returncode != 0:
+            print(f"Note: couldn't switch back to {start}.", file=sys.stderr)
+    print("\nNothing was pushed.")
+    return 0
+
+
+def _git_current(root: str) -> str:
+    done = subprocess.run(["git", "branch", "--show-current"], cwd=root, capture_output=True, text=True)
+    return done.stdout.strip()
+
+
 def main(argv: list[str]) -> int:
     commands = {"validate": (validate, 1, 1), "activate": (activate, 1, 1), "deactivate": (deactivate, 0, 0),
                 "status": (status, 0, 0), "drafts": (drafts, 0, 0), "evidence": (evidence, 0, 1),
                 "connect": (connect, 1, 1), "disconnect": (disconnect, 1, 1), "check": (check, 0, 0),
-                "night": (night, 1, 2)}
+                "night": (night, 1, 2), "review": (review, 0, 1)}
     if not argv or argv[0] not in commands or not commands[argv[0]][1] <= len(argv) - 1 <= commands[argv[0]][2]:
         print(__doc__, file=sys.stderr)
         return 2
