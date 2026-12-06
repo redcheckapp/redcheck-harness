@@ -34,6 +34,7 @@ from . import evidence as ev
 from .checks import run_postconditions
 from .contract import EFFECTS, Contract, ContractError, load_contract
 from .gate import HARNESS_CODE, active_contract_path, drafts_dir, load_active_contract
+from .memory import NOTES_FOLDER, inbox, memory_dir
 from .spec import SpecError, binding_problems, load_spec
 
 HOOK_COMMAND = f"python3 -I {HARNESS_CODE / 'adapters' / 'claude_code' / 'hook.py'}"
@@ -247,6 +248,13 @@ def connect(repo: str) -> int:
         if not any(_is_our_hook(event, e) for e in entries):
             entries.append(json.loads(json.dumps(entry)))  # a copy, never the shared constant
             added.append(event)
+    # Claude Code only lets a session write inside its own folder, unless told otherwise. The memory
+    # folder lives in the harness state; listing it here makes it reachable, and the gate still decides.
+    notes = str(memory_dir(str(path.parent.parent)))
+    directories = data.setdefault("permissions", {}).setdefault("additionalDirectories", [])
+    if notes not in directories:
+        directories.append(notes)
+        added.append("memory folder")
     if not added:
         print(f"Already connected: {path}")
         return 0
@@ -274,6 +282,15 @@ def disconnect(repo: str) -> int:
             hooks[event] = kept
         else:
             del hooks[event]
+    notes = str(memory_dir(str(path.parent.parent)))
+    permissions = data.get("permissions", {})
+    if notes in permissions.get("additionalDirectories", []):
+        permissions["additionalDirectories"].remove(notes)
+        if not permissions["additionalDirectories"]:
+            del permissions["additionalDirectories"]
+        if not permissions:
+            del data["permissions"]
+        removed = True
     if not removed:
         print("The gate was not connected there.")
         return 0
@@ -368,7 +385,7 @@ def review(night: str | None = None, interactive: bool | None = None, ask: Calla
         return 1
 
     print(f"Night {folder.name}: base {state['base_branch']}. Full report: {folder / 'report.md'}")
-    start = session.state["base_branch"]
+    start, pushed = session.state["base_branch"], False
     try:
         start = _git_current(session.root) or start
         tasks = session.pending()
@@ -390,6 +407,7 @@ def review(night: str | None = None, interactive: bool | None = None, ask: Calla
                 print("  " + session.delete(record).capitalize())
             else:
                 print("  Skipped: it will come up again next time.")
+        pushed = review_notes(session.root, session.state["base_branch"], ask)
     except ReviewError as exc:
         print(f"Review stopped: {exc}", file=sys.stderr)
         return 1
@@ -397,8 +415,35 @@ def review(night: str | None = None, interactive: bool | None = None, ask: Calla
         if _git_current(session.root) != start and subprocess.run(
                 ["git", "switch", start], cwd=session.root, capture_output=True).returncode != 0:
             print(f"Note: couldn't switch back to {start}.", file=sys.stderr)
-    print("\nNothing was pushed.")
+    print("\nOnly the notes branch was pushed." if pushed else "\nNothing was pushed.")
     return 0
+
+
+def review_notes(root: str, base: str, ask: Callable[[str], str], open_pr=None) -> bool:
+    """Offer to open a pull request with the notes in the repo's inbox. Returns whether anything was pushed."""
+    from .review import ReviewError, gh_open_pr, open_notes_pr
+
+    pending = inbox(root)
+    if not pending:
+        return False
+    print(f"\n{len(pending)} memory notes the agents left, not reviewed yet:")
+    for note in pending:
+        print(f"\n{note.path.name}\n" + "\n".join("  | " + line for line in note.text.splitlines()))
+    try:
+        answer = ask(f"\nOpen a pull request against {base} with them (it pushes a branch)? [y/N] ").strip().lower()
+    except EOFError:
+        answer = ""
+    if answer != "y":
+        print("  Left in the inbox: agents keep seeing them as unreviewed hints.")
+        return False
+    day = datetime.now().astimezone().date().isoformat()
+    try:
+        url = open_notes_pr(root, base, pending, day, open_pr or gh_open_pr)
+    except ReviewError as exc:
+        print(f"  No PR: {exc}", file=sys.stderr)
+        return False
+    print(f"  Opened: {url}\n  Merge it to keep the notes; agents read {NOTES_FOLDER}/ as reviewed.")
+    return True
 
 
 def _git_current(root: str) -> str:

@@ -15,6 +15,7 @@ import subprocess
 from pathlib import Path
 
 from harness.contract import Contract
+from harness.memory import memory_dir
 from harness.night import AgentRun
 
 HOOK_COMMAND = f"python3 -I {Path(__file__).resolve().parent / 'hook.py'}"
@@ -59,8 +60,11 @@ class ClaudeCodeAgent:
 
     def command(self, contract: Contract) -> list[str]:
         # The prompt goes on stdin: --allowedTools takes a list and would swallow it.
+        # --add-dir lets the agent reach its repo's memory folder; the gate still decides each write there.
+        notes = memory_dir(contract.scope.root)
+        notes.mkdir(parents=True, exist_ok=True)
         return [self.executable, "-p", "--output-format", "json", "--permission-mode", "dontAsk",
-                "--allowedTools", *allowed_tools(contract)]
+                "--add-dir", str(notes), "--allowedTools", *allowed_tools(contract)]
 
     def run(self, prompt: str, contract: Contract, timeout_seconds: int, log_path: Path) -> AgentRun:
         log_path.parent.mkdir(parents=True, exist_ok=True)

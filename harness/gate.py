@@ -14,6 +14,9 @@ Rules:
 - Protected paths can never be written, whatever the contract says: the harness
   state, the harness's own code and the agent's configuration (hooks, MCP).
 - Each contract version has a budget of effects; reads don't spend it.
+- Memory notes are append-only: an agent with a contract may create a new
+  note in its repo's inbox, never change one, and never touch the reviewed
+  notes in the repo (see memory.py).
 - Unknown tools are denied. The adapter denies too if the gate itself fails.
 - Every decision is recorded as evidence. If it can't be recorded, the
   adapter denies the action, because nothing should happen unrecorded.
@@ -29,6 +32,7 @@ from pathlib import Path, PurePosixPath
 
 from . import evidence
 from .contract import AGENT_INSTRUCTION_FILES, EFFECTS, Contract, ContractError, load_contract
+from .memory import MAX_NOTE_LINES, NOTES_FOLDER, is_note_path, memory_dir
 from .state import active_contract_path, drafts_dir, state_dir
 
 NO_EFFECT = "none"  # tools that only talk to the person or plan (no effect on the world)
@@ -56,6 +60,7 @@ class Action:
     path: str | None = None  # absolute path, for read/write
     command: str | None = None  # for run
     cwd: str | None = None  # where a command would run
+    lines: int | None = None  # for write, when the adapter knows the whole new content
 
 
 @dataclass(frozen=True)
@@ -235,6 +240,22 @@ def _no_contract_hint(why: str, effect: str) -> str:
             "to review and activate it.")
 
 
+def _decide_note(action: Action, path: Path, contract: Contract, now: datetime) -> Decision:
+    """Memory notes are append-only: a new file, of bounded length, never a change to an existing one.
+    The only rule that looks at the disk (does the note exist?); the rest of decide() is pure."""
+    if now < contract.limits.starts_at:
+        return deny(f"{contract.id} only starts at {contract.limits.starts_at.isoformat()}. Wait until then.")
+    if path.exists():
+        return deny(f"'{path.name}' already exists and notes are append-only: nobody may change one. "
+                    "Write a new note with another name instead.")
+    if action.lines is None:
+        return deny(f"The gate can't see how long this note is, so it is denied. Create it whole with a tool that "
+                    f"writes the full content (at most {MAX_NOTE_LINES} lines).")
+    if action.lines > MAX_NOTE_LINES:
+        return deny(f"The note has {action.lines} lines; the limit is {MAX_NOTE_LINES}. Keep only what the next agent needs.")
+    return Decision(True, "a new memory note (append-only, reviewed by the person later)")
+
+
 def decide(action: Action, contract: Contract | None, now: datetime, why_no_contract: str = "",
            effects_used: int = 0) -> Decision:
     """The heart of the gate. Pure: same inputs, same decision."""
@@ -252,6 +273,8 @@ def decide(action: Action, contract: Contract | None, now: datetime, why_no_cont
         if action.effect == "write":
             if _is_draft(path):
                 return Decision(True, "contract drafts are a free zone; a person activates them")
+            if contract is not None and is_note_path(path, contract.scope.root):
+                return _decide_note(action, path, contract, now)
             protected = _protected(path)
             if protected:
                 return deny(protected)
@@ -280,6 +303,9 @@ def decide(action: Action, contract: Contract | None, now: datetime, why_no_cont
         if forbidden:
             return deny(forbidden)
         relative = path.relative_to(root).as_posix()
+        if relative == NOTES_FOLDER or relative.startswith(NOTES_FOLDER + "/"):
+            return deny(f"'{relative}' holds the notes the person reviewed; they change only through a pull request "
+                        f"the person merges. Leave a new note in {memory_dir(contract.scope.root)}/ instead.")
         if contract.mode == "night" and _is_agent_instructions(relative):
             return deny(f"'{relative}' instructs future agents. Night contracts never change agent instructions: "
                         "put the proposed text in your final summary for the person to review in the morning.")

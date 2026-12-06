@@ -6,17 +6,23 @@ interactive terminal, so an agent can never merge its own work.
 
 Fail closed, like the rest of the harness: it doesn't start on a dirty repo or an
 unfinished night, a merge that conflicts is aborted and the branch kept, and
-nothing is ever pushed. Each decision is saved in the night's state.json, so a
-second review only asks about what is left.
+nothing is pushed without asking. Each decision is saved in the night's
+state.json, so a second review only asks about what is left.
+
+At the end it offers to open a pull request with the memory notes the agents
+left (see memory.py). Merging it is how a person reviews them.
 """
 
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 from datetime import datetime
 from pathlib import Path
+from typing import Callable
 
+from .memory import NOTES_FOLDER
 from .night import denials_between
 from .state import state_dir
 
@@ -127,3 +133,53 @@ class Review:
         temporary = self.state_path.with_suffix(".tmp")
         temporary.write_text(json.dumps(self.state, indent=2) + "\n", encoding="utf-8")
         temporary.replace(self.state_path)
+
+
+# --- memory notes: from the inbox to a pull request ---------------------------
+
+def notes_pr_body(notes: list) -> str:
+    """Short and plain, like a person would write it."""
+    listed = "\n".join(f"- `{n.path.name}`: {n.text.splitlines()[0][:120] if n.text else '(empty)'}" for n in notes)
+    return (f"Notes the agents left for the ones after them. Merge to keep them: agents read what's in "
+            f"`{NOTES_FOLDER}/` as reviewed. Drop any you don't agree with first.\n\n{listed}\n")
+
+
+def gh_open_pr(root: str, base: str, branch: str, title: str, body: str) -> str:
+    """Push the branch and open the PR with GitHub's CLI. Returns its URL."""
+    if shutil.which("gh") is None:
+        raise ReviewError(f"'gh' is not installed: the branch {branch} is ready locally, push it and open the PR yourself.")
+    _git_out(root, "push", "-u", "origin", branch)
+    done = subprocess.run(["gh", "pr", "create", "--base", base, "--head", branch, "--title", title, "--body", body],
+                          cwd=root, capture_output=True, text=True)
+    if done.returncode != 0:
+        raise ReviewError(f"the branch {branch} is pushed but the PR failed: {done.stderr.strip()}")
+    return done.stdout.strip()
+
+
+def open_notes_pr(root: str, base: str, notes: list, day: str,
+                  open_pr: Callable[[str, str, str, str, str], str] = gh_open_pr) -> str:
+    """Put the inbox notes in a branch from base, commit them, open the PR and move them out of the inbox."""
+    branch = f"agent/notes-{day}"
+    number = 2
+    while git(root, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}").returncode == 0:
+        branch, number = f"agent/notes-{day}-{number}", number + 1
+    start = _git_out(root, "branch", "--show-current")
+    _git_out(root, "switch", "-c", branch, base)
+    try:
+        folder = Path(root) / NOTES_FOLDER
+        folder.mkdir(exist_ok=True)
+        for note in notes:
+            target = folder / note.path.name
+            if target.exists():
+                target = folder / f"{day}-{note.path.name}"
+            shutil.copyfile(note.path, target)
+        _git_out(root, "add", NOTES_FOLDER)
+        _git_out(root, "commit", "-m", f"Add the notes agents left ({day})")
+    finally:
+        _git_out(root, "switch", start)
+    url = open_pr(root, base, branch, f"Notes from the agents ({day})", notes_pr_body(notes))
+    sent = notes[0].path.parent / "sent" / branch.replace("/", "-")
+    sent.mkdir(parents=True, exist_ok=True)
+    for note in notes:
+        note.path.replace(sent / note.path.name)  # out of the inbox: they live in the PR now
+    return url

@@ -16,6 +16,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from .contract import EFFECTS, Contract
+from .memory import brief_lines
 from .state import drafts_dir
 
 GATE_INTRO = ("A gate outside you checks every tool call against the contract below and denies anything outside it, "
@@ -72,5 +73,6 @@ def brief(contract: Contract | None, why_no_contract: str, now: datetime, effect
         f"{timing} Budget: {left} of {contract.limits.max_effects} effects left (writes and commands; reads are free).",
         "When the budget or the time runs out, stop and report what is done. If more is needed, write the next "
         f"version of the contract as a draft in {drafts_dir()}/ for the person to review.",
+        *brief_lines(contract.scope.root),
         "This is the contract as of the start of the session. If the person changes it, the gate's answers win.",
     ])

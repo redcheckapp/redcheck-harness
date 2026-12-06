@@ -27,6 +27,7 @@ from typing import Callable, Protocol
 from . import evidence
 from .brief import GATE_INTRO, rules
 from .checks import run_postconditions
+from .memory import brief_lines
 from .contract import Contract
 from .spec import SpecError, binding_problems, load_spec
 from .state import state_dir
@@ -131,6 +132,8 @@ def build_prompt(task: Task, contract: Contract) -> str:
         GATE_INTRO,
         *rules(contract),
         "You are already on a branch made for this task. Do not switch or create branches, and do not push.",
+        *brief_lines(contract.scope.root),
+        "Before your summary, if you learned something the next agent would need, leave it as a new memory note.",
         "When you finish, run the project's checks, commit your work on this branch, and end with a short summary: "
         "what you did, what is left, and anything the person should review in the morning.",
     ]

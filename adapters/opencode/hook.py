@@ -47,7 +47,9 @@ def to_actions(event: dict) -> list[Action]:
     if tool in READ_TOOLS:
         return [Action("read", tool, path=absolute(args.get(READ_TOOLS[tool])))]
     if tool in WRITE_TOOLS:
-        return [Action("write", tool, path=absolute(args.get(WRITE_TOOLS[tool])))]
+        content = args.get("content") if tool == "write" else None  # only write carries the whole file
+        lines = len(content.splitlines()) if isinstance(content, str) else None
+        return [Action("write", tool, path=absolute(args.get(WRITE_TOOLS[tool])), lines=lines)]
     if tool in PATCH_TOOLS:
         # No paths found: an empty list, which the gate denies.
         return [Action("write", tool, path=absolute(p)) for p in patch_paths(str(args.get("patchText", "")))]
