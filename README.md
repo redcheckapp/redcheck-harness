@@ -55,7 +55,7 @@ workspace/               ← python3 -m harness connect ..
 | tests-pass | The whole suite passes | `npm run test` exits 0 |
 ```
 
-**Contract**: JSON the gate reads. Write a draft from the spec (`python3 -m harness draft specs/x.md [night]`) and fill in `scope.write`, or start from `examples/contract-day.json`:
+**Contract**: JSON the gate reads. Write a draft from the spec (`python3 -m harness draft specs/x.md [night|hotfix]`) and fill in `scope.write`, or start from `examples/contract-day.json`:
 
 | Field | What it says |
 |---|---|
@@ -65,12 +65,16 @@ workspace/               ← python3 -m harness connect ..
 | `scope.root` | Absolute path of the repo |
 | `scope.write` | Patterns relative to the root (`src/utils/*.test.ts`). Everything else is read-only. Never the spec |
 | `scope.forbidden` | Not even readable (`*.env`). Never the spec: the agent must read it |
-| `authority.effects` | `read`, `write`, `run`, `git-local`, `git-remote`, `network`, `publish` |
+| `authority.effects` | `read`, `write`, `run`, `git-local`, `network`, `git-remote`, `push-main`, `publish` |
 | `authority.commands` | Plain commands, arguments allowed after them (`git add` allows `git add src/a.ts`). Commands need `run`, git commands `git-local`, `git push` needs `git-remote` |
 | `limits` | `starts_at`, `expires_at` (with timezone) and `max_effects` (writes and commands; reads are free) |
 | `postconditions` | `{"id", "command", "expect": "exit 0"}`. Must include every acceptance criterion of the spec |
 
-Night contracts last at most 12 hours and allow nothing remote and no agent instructions. Unknown fields make a contract invalid.
+Night contracts last at most 12 hours, never push the main line and never touch agent instructions. Unknown fields make a contract invalid.
+
+**Pushing.** With `git-remote` and `git push`, the agent publishes its own branch in one form only: `git push -u origin <branch>`. No force, deletions, tags or refspecs, and never `main`, `master` or the remote's default branch. At night, only `agent/...` branches. Drafts allow it by default.
+
+**Hotfix to main.** `draft specs/x.md hotfix` adds `push-main` (day only). Activating it is how you ask for it. The gate then lets `git push origin main` through only if `python3 -m harness check` passed on that exact commit with a clean tree, and the push doesn't change or delete any existing test (adding tests is fine). So the hotfix spec's criteria should run the whole test suite.
 
 ```bash
 python3 -m harness spec specs/x.md          # checks a spec and prints its sha256
@@ -87,12 +91,12 @@ python3 -m harness drafts                   # contracts the agent proposed in ~/
 | Person | Present | Away; approves the contract beforehand |
 | Loop | One interactive session | A fresh agent per task, state in files, resumes after a crash |
 | Output | The work, checked with `check` | One `agent/night-*` branch per task and a morning report with the cost per model |
-| Extra rules | | Nothing remote, never agent instructions (`CLAUDE.md`, `AGENTS.md`, `.claude/`) |
+| Extra rules | Main only with a hotfix contract | Pushes only its `agent/*` branch, never agent instructions (`CLAUDE.md`, `AGENTS.md`, `.claude/`) |
 
 ```bash
 python3 -m harness connect ../my-repo            # plug the gate into a repo (Claude Code)
 python3 -m harness activate contract.json        # a person activates a contract
-python3 -m harness check                         # day: run the postconditions, print the report
+python3 -m harness check                         # day: run the postconditions on HEAD, print the report
 python3 -m harness night plan.json               # night: work through a plan unattended
 python3 -m harness review                        # morning: merge, delete or skip each night branch, then the notes PR
 python3 -m harness evidence C-0001               # verify and summarise the evidence log
@@ -114,7 +118,7 @@ Setup for each one is in its folder under `adapters/`.
 ## Layout
 
 ```
-harness/          core: spec and contract validators, drafts, gate, brief, memory, evidence, checks, night loop, review, CLI
+harness/          core: spec and contract validators, drafts, gate, push rules, brief, memory, evidence, checks, night loop, review, CLI
 adapters/         one folder per agent; the only agent-specific code
 examples/         sample contracts and night plan
 learn/agent_loop/ a minimal agent loop, to see what a harness does

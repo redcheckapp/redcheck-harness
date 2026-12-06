@@ -1,7 +1,7 @@
 """Command line for the person who governs the harness.
 
     python3 -m harness spec <spec.md>             check a spec and print its sha256
-    python3 -m harness draft <spec.md> [night]    write a contract draft from a spec (day by default)
+    python3 -m harness draft <spec.md> [night|hotfix]  write a contract draft from a spec (day by default)
     python3 -m harness validate <contract.json>   check a contract (or a draft)
     python3 -m harness activate <contract.json>   validate it and make it the active contract
     python3 -m harness deactivate                 stop: back to read-only
@@ -80,10 +80,10 @@ def spec(path: str) -> int:
 
 def draft(path: str, mode: str = "day") -> int:
     """Write a contract draft from a spec. The person fills in scope.write, reviews the rest, then activates."""
-    from .draft import DraftError, make_draft, next_id, repo_root, write_draft
+    from .draft import MODES, DraftError, make_draft, next_id, repo_root, write_draft
 
-    if mode not in ("day", "night"):
-        print(f"Mode must be day or night, not '{mode}'.", file=sys.stderr)
+    if mode not in MODES:
+        print(f"Mode must be one of {', '.join(MODES)}, not '{mode}'.", file=sys.stderr)
         return 2
     spec_path = Path(path).expanduser().resolve()
     try:
@@ -99,6 +99,9 @@ def draft(path: str, mode: str = "day") -> int:
     print(f"  {len(data['postconditions'])} postconditions from the spec's acceptance criteria, bound to its sha256.")
     print("Before activating it:\n  - fill in scope.write: where the agent may write (the draft is invalid until you do)"
           "\n  - review the commands, the window and the budget")
+    if mode == "hotfix":
+        print("  - hotfix: it may push main once every postcondition passed on the pushed commit, so make sure the\n"
+              "    spec's criteria run the whole test suite")
     print(f"Then: python3 -m harness validate {target}   and   python3 -m harness activate {target}")
     return 0
 

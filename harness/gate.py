@@ -17,6 +17,8 @@ Rules:
 - Memory notes are append-only: an agent with a contract may create a new
   note in its repo's inbox, never change one, and never touch the reviewed
   notes in the repo (see memory.py).
+- Pushes follow push.py: own branches only; the main line only for a
+  hotfix contract, on a commit the harness checked.
 - Unknown tools are denied. The adapter denies too if the gate itself fails.
 - Every decision is recorded as evidence. If it can't be recorded, the
   adapter denies the action, because nothing should happen unrecorded.
@@ -34,6 +36,7 @@ from pathlib import Path, PurePosixPath
 from . import evidence
 from .contract import AGENT_INSTRUCTION_FILES, EFFECTS, Contract, ContractError, load_contract
 from .memory import MAX_NOTE_LINES, NOTES_FOLDER, is_note_path, memory_dir
+from .push import check_push
 from .state import HARNESS_CODE, active_contract_path, drafts_dir, state_dir
 
 NO_EFFECT = "none"  # tools that only talk to the person or plan (no effect on the world)
@@ -132,8 +135,9 @@ def _is_agent_instructions(relative: str) -> bool:
 CD_ALONE = re.compile(r"^cd\s+([A-Za-z0-9._/-]+)\s*$")
 CD_THEN = re.compile(r"^cd\s+([A-Za-z0-9._/-]+)\s*&&\s*(\S.*)$")
 # What a person plans with, by talking to the agent. None of these grants anything: `activate`
-# is not here, and it refuses without an interactive terminal anyway.
-HARNESS_PLANNING = re.compile(r"^python3 -m harness (spec|draft|validate|drafts|status|evidence)( .*)?$")
+# is not here, and it refuses without an interactive terminal anyway. `check` runs the
+# postconditions the person approved and records the commit they passed on (see push.py).
+HARNESS_PLANNING = re.compile(r"^python3 -m harness (spec|draft|validate|drafts|status|evidence|check)( .*)?$")
 
 
 def normalize(action: Action) -> Action:
@@ -308,6 +312,8 @@ def _check_arguments(command: str, cwd: Path, contract: Contract) -> str | None:
         problem = _secret(path) or _forbidden(path, contract) or _protected(path)
         if problem:
             return f"The argument '{word}' points at a path the agent can't touch. {problem}"
+    if words[:2] == ["git", "push"]:
+        return check_push(words, cwd, contract)
     return _check_commit(words) or _check_git_content(words, cwd, contract)
 
 

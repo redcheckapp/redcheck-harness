@@ -126,7 +126,7 @@ def load_plan(path: str | Path, root: str) -> Plan:
     return Plan(tasks, failures)
 
 
-def build_prompt(task: Task, contract: Contract, guidance: list[str] | tuple[str, ...] = ()) -> str:
+def build_prompt(task: Task, contract: Contract, guidance: list[str] | tuple[str, ...] = (), branch: str = "") -> str:
     lines = [
         f"You are working unattended overnight under contract {contract.id}. Nobody will answer questions until morning.",
         f"Your task: implement the spec at {task.spec}. Read it first; it is the source of truth.",
@@ -136,12 +136,14 @@ def build_prompt(task: Task, contract: Contract, guidance: list[str] | tuple[str
     lines += [
         GATE_INTRO,
         *rules(contract),
-        "You are already on a branch made for this task. Do not switch or create branches, and do not push.",
+        f"You are already on a branch made for this task ({branch}). Do not switch or create branches.",
         *brief_lines(contract.scope.root),
         *guidance,
         "Before your summary, if you learned something the next agent would need, leave it as a new memory note.",
-        "When you finish, run the project's checks, commit your work on this branch, and end with a short summary: "
-        "what you did, what is left, and anything the person should review in the morning.",
+        "When you finish, run the project's checks, commit your work on this branch"
+        + (f", push it with 'git push -u origin {branch}'" if "git-remote" in contract.authority.effects else "")
+        + ", and end with a short summary: what you did, what is left, and anything the person should review "
+        "in the morning.",
     ]
     return "\n".join(lines)
 
@@ -280,7 +282,7 @@ class NightRun:
             left = self.contract.limits.expires_at - self.clock() - timedelta(minutes=5)
             timeout = int(min(timedelta(minutes=task.timeout_minutes), left).total_seconds())
             self.say(f"[{task.id}] agent running (up to {timeout // 60} min)...")
-            prompt = build_prompt(task, self.contract, self.agent.guidance(self.contract))
+            prompt = build_prompt(task, self.contract, self.agent.guidance(self.contract), branch)
             outcome = self.agent.run(prompt, self.contract, timeout,
                                      self.dir / f"{task.id}.log")
             record.update(agent_exit=outcome.exit_code, summary=outcome.summary[-3000:], costs=outcome.costs)
@@ -361,7 +363,8 @@ def morning_report(state: dict, contract: Contract) -> str:
         lines.append(f"- **Stopped early:** {state['stopped_because']}.")
     path = evidence.log_path(contract.id)
     chain = "intact" if path.exists() and not evidence.verify(path) else "BROKEN or missing, check it"
-    lines += [f"- Evidence chain: {chain}.", "", "Nothing was merged or pushed. Review each branch and merge the ones you want.", ""]
+    lines += [f"- Evidence chain: {chain}.", "", "Nothing was merged. Review each branch and merge the ones you want "
+              "(branches the agents pushed are also on the remote).", ""]
 
     for task_id, record in tasks.items():
         lines += [f"## {task_id}: {record['status']}", ""]

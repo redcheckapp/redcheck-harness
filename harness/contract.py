@@ -23,9 +23,10 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 # Effects, from least to most risky.
-EFFECTS = ("read", "write", "run", "git-local", "network", "git-remote", "publish")
+EFFECTS = ("read", "write", "run", "git-local", "network", "git-remote", "push-main", "publish")
 MODES = ("day", "night")
-NIGHT_FORBIDDEN_EFFECTS = ("network", "git-remote", "publish")
+# At night agents may push their own branches (git-remote), never the main line (push-main).
+NIGHT_FORBIDDEN_EFFECTS = ("network", "push-main", "publish")
 NIGHT_MAX_DURATION = timedelta(hours=12)
 # Files that instruct future agents. Nobody reviews them overnight, and the next
 # task's agent would follow whatever the previous one wrote.
@@ -241,6 +242,8 @@ def validate(data: Any, now: datetime | None = None) -> list[str]:
                 errors.append(f"authority.commands: '{command}' needs the 'git-local' effect.")
             if words[:2] == ["git", "push"] and "git-remote" not in effects:
                 errors.append(f"authority.commands: '{command}' needs the 'git-remote' effect.")
+        if "push-main" in effects and not any(c.split()[:2] == ["git", "push"] for c in commands):
+            errors.append("authority.effects has 'push-main' but 'git push' is not a command. Fix: add it, or drop the effect.")
 
     # Limits: until when and how much
     starts_at = expires_at = None

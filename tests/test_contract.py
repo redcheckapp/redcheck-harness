@@ -117,12 +117,17 @@ class NightModeTest(unittest.TestCase):
     def night(self):
         return json.loads((EXAMPLES / "contract-night.json").read_text(encoding="utf-8"))
 
-    def test_night_contract_cannot_push(self):
-        def add_push(c):
-            c["authority"]["effects"].append("git-remote")
+    def test_night_contract_may_push_its_branches_but_never_main(self):
+        def add_push(c, *extra):
+            c["authority"]["effects"] += ["git-remote", *extra]
             c["authority"]["commands"].append("git push")
-        errors = errors_for(add_push, base=self.night)
-        self.assertTrue(any("'git-remote' effect is not allowed while nobody is watching" in e for e in errors))
+        self.assertEqual(errors_for(add_push, base=self.night), [])
+        errors = errors_for(lambda c: add_push(c, "push-main"), base=self.night)
+        self.assertTrue(any("'push-main' effect is not allowed while nobody is watching" in e for e in errors))
+
+    def test_push_main_needs_the_push_command(self):
+        errors = errors_for(lambda c: c["authority"]["effects"].extend(["git-remote", "push-main"]))
+        self.assertTrue(any("'push-main' but 'git push' is not a command" in e for e in errors))
 
     def test_night_contract_cannot_last_all_day(self):
         errors = errors_for(lambda c: c["limits"].update(expires_at="2030-01-08T20:00:00+01:00"), base=self.night)

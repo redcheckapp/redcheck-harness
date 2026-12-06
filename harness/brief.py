@@ -17,6 +17,7 @@ from datetime import datetime
 
 from .contract import EFFECTS, Contract
 from .gate import COMMIT_FORMAT
+from .push import NIGHT_BRANCH_PREFIX, PUSH_FORM
 from .memory import brief_lines
 from .state import HARNESS_CODE, drafts_dir
 
@@ -32,6 +33,23 @@ PLANNING = [
     "with the person.",
     "The person commits the spec and activates the contract in their own terminal. You can never activate it.",
 ]
+
+
+def push_rules(contract: Contract) -> list[str]:
+    can_push = "git-remote" in contract.authority.effects and any(
+        c.split()[:2] == ["git", "push"] for c in contract.authority.commands)
+    if not can_push:
+        return ["You may not push or touch remotes."]
+    lines = [f"When your work is committed, publish your branch with exactly '{PUSH_FORM}'. "
+             "Never force, delete, push tags, or push main, master or the default branch."]
+    if contract.mode == "night":
+        lines.append(f"At night you may push only branches named {NIGHT_BRANCH_PREFIX}....")
+    if "push-main" in contract.authority.effects:
+        lines.append(f"This is a hotfix contract: you may push main, only if the person asks you to. First commit "
+                     f"everything, then run 'cd {HARNESS_CODE} && python3 -m harness check': the gate lets the push "
+                     "through only if every check passed on that exact commit, and only if no existing test file "
+                     "was changed or deleted (adding tests is fine).")
+    return lines
 
 
 def rules(contract: Contract) -> list[str]:
@@ -53,10 +71,9 @@ def rules(contract: Contract) -> list[str]:
         lines.append(COMMIT_FORMAT)
     lines.append("Git commands that print file contents (diff, show, log -p, grep) must name the files after '--'; "
                  "use --name-only to list them first.")
-    for effect, rule in (("network", "You may not use the network or MCP tools."),
-                         ("git-remote", "You may not push or touch remotes.")):
-        if effect not in contract.authority.effects:
-            lines.append(rule)
+    if "network" not in contract.authority.effects:
+        lines.append("You may not use the network or MCP tools.")
+    lines += push_rules(contract)
     if contract.mode == "night":
         lines.append("You may not edit agent instructions (CLAUDE.md, AGENTS.md, .claude/).")
     lines.append("If the gate denies something, do not look for another way to do it: "

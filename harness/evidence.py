@@ -93,7 +93,8 @@ def record_decision(now: datetime, contract_id: str | None, version: int | None,
 
 
 def record_postcondition(now: datetime, contract_id: str, version: int, post_id: str,
-                         command: str, exit_code: int, passed: bool, output_tail: str) -> dict[str, Any]:
+                         command: str, exit_code: int, passed: bool, output_tail: str,
+                         commit: str | None = None) -> dict[str, Any]:
     return append(contract_id, {
         "kind": "postcondition",
         "time": now.isoformat(),
@@ -104,6 +105,7 @@ def record_postcondition(now: datetime, contract_id: str, version: int, post_id:
         "exit_code": exit_code,
         "passed": passed,
         "output_tail": output_tail,
+        "commit": commit,  # the commit it ran on, or None if the tree had uncommitted changes
     })
 
 
