@@ -16,6 +16,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from .contract import EFFECTS, Contract
+from .gate import COMMIT_FORMAT
 from .memory import brief_lines
 from .state import HARNESS_CODE, drafts_dir
 
@@ -48,6 +49,8 @@ def rules(contract: Contract) -> list[str]:
                      f"'cd {contract.scope.root} && <command>', the only && the gate accepts.")
     else:
         lines.append("You may not run commands.")
+    if any(c.split()[:2] == ["git", "commit"] for c in contract.authority.commands):
+        lines.append(COMMIT_FORMAT)
     lines.append("Git commands that print file contents (diff, show, log -p, grep) must name the files after '--'; "
                  "use --name-only to list them first.")
     for effect, rule in (("network", "You may not use the network or MCP tools."),

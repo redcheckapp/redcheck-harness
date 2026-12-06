@@ -114,7 +114,7 @@ class Review:
         """Merge the branch into the night's base branch. On a conflict, abort and keep the branch."""
         base, branch = self.state["base_branch"], record["branch"]
         _git_out(self.root, "switch", base)
-        message = f"Merge night task {task_id} ({self.state['contract']} v{self.state['version']})"
+        message = f"chore: merge night task {task_id} ({self.state['contract']} v{self.state['version']})"
         done = git(self.root, "merge", "--no-ff", "-m", message, branch)
         if done.returncode != 0:
             git(self.root, "merge", "--abort")
@@ -174,10 +174,10 @@ def open_notes_pr(root: str, base: str, notes: list, day: str,
                 target = folder / f"{day}-{note.path.name}"
             shutil.copyfile(note.path, target)
         _git_out(root, "add", NOTES_FOLDER)
-        _git_out(root, "commit", "-m", f"Add the notes agents left ({day})")
+        _git_out(root, "commit", "-m", f"docs: add the notes agents left ({day})")
     finally:
         _git_out(root, "switch", start)
-    url = open_pr(root, base, branch, f"Notes from the agents ({day})", notes_pr_body(notes))
+    url = open_pr(root, base, branch, f"docs: notes from the agents ({day})", notes_pr_body(notes))
     sent = notes[0].path.parent / "sent" / branch.replace("/", "-")
     sent.mkdir(parents=True, exist_ok=True)
     for note in notes:

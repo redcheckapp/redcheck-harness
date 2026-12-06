@@ -258,6 +258,42 @@ def _check_git_content(words: list[str], cwd: Path, contract: Contract) -> str |
     return None
 
 
+COMMIT_TYPES = ("feat", "fix", "docs", "test", "refactor", "perf", "style", "build", "ci", "chore", "revert")
+COMMIT_SUBJECT = re.compile(rf"^({'|'.join(COMMIT_TYPES)})(\([a-z0-9._/-]+\))?!?: \S")
+COMMIT_FORMAT = (f"Commit messages follow 'type: what changed', with type one of {', '.join(COMMIT_TYPES)} "
+                 "(e.g. 'test: cover sortTasksByPriority'), passed with -m.")
+
+
+def _commit_message(words: list[str]) -> str | None:
+    """The first -m/--message of a git commit, or None if the message would come from elsewhere."""
+    for i, word in enumerate(words):
+        if word in ("-m", "--message") and i + 1 < len(words):
+            return words[i + 1]
+        if word.startswith("--message="):
+            return word.split("=", 1)[1]
+        if word.startswith("-") and not word.startswith("--") and "m" in word[1:]:
+            # short flags, maybe combined: -m, -am, -mText, -amText
+            after = word[word.index("m", 1) + 1:]
+            if after:
+                return after
+            if i + 1 < len(words):
+                return words[i + 1]
+    return None
+
+
+def _check_commit(words: list[str]) -> str | None:
+    """Every commit an agent makes follows the conventional format, checked here rather than trusted."""
+    if words[:2] != ["git", "commit"]:
+        return None
+    message = _commit_message(words)
+    if message is None:
+        return f"Pass the commit message with -m (an editor can't open here). {COMMIT_FORMAT}"
+    subject = message.splitlines()[0] if message else ""
+    if not COMMIT_SUBJECT.match(subject):
+        return f"'{subject}' is not a valid commit subject. {COMMIT_FORMAT}"
+    return None
+
+
 def _check_arguments(command: str, cwd: Path, contract: Contract) -> str | None:
     """An allowed command must not point at secrets, forbidden or protected paths."""
     try:
@@ -272,7 +308,7 @@ def _check_arguments(command: str, cwd: Path, contract: Contract) -> str | None:
         problem = _secret(path) or _forbidden(path, contract) or _protected(path)
         if problem:
             return f"The argument '{word}' points at a path the agent can't touch. {problem}"
-    return _check_git_content(words, cwd, contract)
+    return _check_commit(words) or _check_git_content(words, cwd, contract)
 
 
 def deny(reason: str) -> Decision:

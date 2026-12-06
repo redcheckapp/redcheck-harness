@@ -216,13 +216,13 @@ class QuotingTest(GateTestCase):
 
     def test_operators_inside_quotes_are_text(self):
         self.assertAllowed(self.run_action('git commit -m "fix: link <label> to <input> | a11y; part 1"'))
-        self.assertAllowed(self.run_action("git commit -m 'costs $5 & takes `time`'"))
+        self.assertAllowed(self.run_action("git commit -m 'docs: costs $5 & takes `time`'"))
 
     def test_multi_line_message_inside_quotes(self):
         self.assertAllowed(self.run_action('git commit -m "fix: one\n\nlonger body"'))
 
     def test_wildcards_inside_quotes_are_text(self):
-        self.assertAllowed(self.run_action('git commit -m "why? [draft] {wip} *really*"'))
+        self.assertAllowed(self.run_action('git commit -m "chore: why? [draft] {wip} *really*"'))
 
     def test_expansion_still_works_inside_double_quotes(self):
         self.assertDenied(self.run_action('git commit -m "$(cat .env)"'), "even inside double quotes")
@@ -235,7 +235,7 @@ class QuotingTest(GateTestCase):
                 self.assertDenied(self.run_action(command), "shell operators")
 
     def test_escaped_operator_is_text(self):
-        self.assertAllowed(self.run_action("git commit -m fix\\;done"))
+        self.assertAllowed(self.run_action("git commit -m fix:\\ x\\;done"))
 
     def test_quote_closing_and_reopening(self):
         self.assertDenied(self.run_action("git commit -m 'safe' ; rm x"), "shell operators")

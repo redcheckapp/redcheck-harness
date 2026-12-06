@@ -19,6 +19,7 @@ model ──asks──► agent (Claude Code / Codex / OpenCode) ──hook─�
 - **Fail closed.** No contract means read-only. Any error or ambiguity means deny.
 - **Only a person activates contracts.** An agent can write a draft; activating it requires typing its id at a terminal.
 - **Commands are read like the shell reads them.** Operators outside quotes, `$` and backticks are denied. Git commands that print file contents must name their files.
+- **Commits follow `type: what changed`** (`feat`, `fix`, `docs`, `test`, `refactor`, `chore`…). The gate denies any other commit message.
 - **The agent is told the contract.** When a session starts, a second hook gives the agent a summary of the active contract, so it plans inside the rules instead of learning them one denial at a time. It only informs: the gate still decides.
 - **Memory between sessions.** Agents can leave notes for the next agent, append-only: a new file of at most 150 lines in an inbox outside the repo, never a change to an existing one. `review` offers to open a short PR adding them to the repo's `agent-notes/`; what you merge is what agents read as reviewed.
 - **Opus plans, Sonnet types.** With Claude Code, the session runs on Opus, which may hand code it has already decided to a cheaper Sonnet subagent when that saves money. The night report shows the cost per model.
