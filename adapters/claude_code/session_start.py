@@ -23,6 +23,8 @@ from harness import evidence  # noqa: E402
 from harness.brief import brief  # noqa: E402
 from harness.gate import load_active_contract  # noqa: E402
 
+from adapters.claude_code.delegation import day_guidance  # noqa: E402
+
 
 def context_output(text: str) -> str:
     return json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": text}})
@@ -31,7 +33,9 @@ def context_output(text: str) -> str:
 def build(now: datetime) -> str:
     contract, why = load_active_contract(now)
     used = evidence.effects_used(contract.id, contract.version) if contract else 0
-    return brief(contract, why, now, used)
+    text = brief(contract, why, now, used)
+    # Delegation only matters when there is work to do, i.e. under a contract.
+    return "\n".join([text, *day_guidance()]) if contract else text
 
 
 def main() -> int:

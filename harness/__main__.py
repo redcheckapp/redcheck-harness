@@ -231,6 +231,12 @@ HOOKS = {
 }
 
 
+def _planner_model() -> str:
+    sys.path.insert(0, str(HARNESS_CODE))  # so adapters/ imports even under python3 -I
+    from adapters.claude_code.delegation import PLANNER_MODEL
+    return PLANNER_MODEL
+
+
 def _is_our_hook(event: str, entry: dict) -> bool:
     ours = HOOKS[event]["hooks"][0]["command"]
     return any(h.get("command") == ours for h in entry.get("hooks", []))
@@ -255,6 +261,11 @@ def connect(repo: str) -> int:
     if notes not in directories:
         directories.append(notes)
         added.append("memory folder")
+    # Opus plans and decides; it may hand the typing to a cheaper subagent (adapters/claude_code/delegation.py).
+    # Only set when the person hasn't chosen a model for this repo already.
+    if "model" not in data:
+        data["model"] = _planner_model()
+        added.append(f"model {data['model']}")
     if not added:
         print(f"Already connected: {path}")
         return 0
@@ -282,6 +293,9 @@ def disconnect(repo: str) -> int:
             hooks[event] = kept
         else:
             del hooks[event]
+    if data.get("model") == _planner_model():
+        del data["model"]
+        removed = True
     notes = str(memory_dir(str(path.parent.parent)))
     permissions = data.get("permissions", {})
     if notes in permissions.get("additionalDirectories", []):

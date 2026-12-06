@@ -36,6 +36,9 @@ class FakeAgent:
     def preflight(self, contract):
         return self.problems
 
+    def guidance(self, contract):
+        return ["Fake guidance line."]
+
     def run(self, prompt, contract, timeout_seconds, log_path):
         self.prompts.append(prompt)
         root = Path(contract.scope.root)

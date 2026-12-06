@@ -16,10 +16,12 @@ from pathlib import Path
 
 from harness.contract import Contract
 from harness.memory import memory_dir
+
+from adapters.claude_code.delegation import IMPLEMENTER_DEFINITION, PLANNER_MODEL, night_guidance
 from harness.night import AgentRun
 
 HOOK_COMMAND = f"python3 -I {Path(__file__).resolve().parent / 'hook.py'}"
-READ_TOOLS = ["Read", "Glob", "Grep"]
+READ_TOOLS = ["Read", "Glob", "Grep", "Agent"]  # Agent: the implementer's calls go through the gate too
 WRITE_TOOLS = ["Edit", "Write", "MultiEdit"]
 
 
@@ -31,6 +33,14 @@ def allowed_tools(contract: Contract) -> list[str]:
     if "run" in contract.authority.effects:
         tools += [f"Bash({command}:*)" for command in contract.authority.commands]
     return tools
+
+
+def costs_by_model(output: dict) -> dict[str, float]:
+    """USD per model from `claude -p --output-format json` (its modelUsage), so the report shows who spent what."""
+    usage = output.get("modelUsage")
+    if not isinstance(usage, dict):
+        return {}
+    return {model: float(u.get("costUSD", 0.0)) for model, u in usage.items() if isinstance(u, dict)}
 
 
 def gate_connected(root: str) -> bool:
@@ -64,7 +74,11 @@ class ClaudeCodeAgent:
         notes = memory_dir(contract.scope.root)
         notes.mkdir(parents=True, exist_ok=True)
         return [self.executable, "-p", "--output-format", "json", "--permission-mode", "dontAsk",
+                "--model", PLANNER_MODEL, "--agents", json.dumps(IMPLEMENTER_DEFINITION),
                 "--add-dir", str(notes), "--allowedTools", *allowed_tools(contract)]
+
+    def guidance(self, contract: Contract) -> list[str]:
+        return night_guidance()
 
     def run(self, prompt: str, contract: Contract, timeout_seconds: int, log_path: Path) -> AgentRun:
         log_path.parent.mkdir(parents=True, exist_ok=True)
@@ -76,7 +90,7 @@ class ClaudeCodeAgent:
             return AgentRun(-1, f"Stopped by the harness after {timeout_seconds // 60} minutes.")
         log_path.write_text(done.stdout + "\n--- stderr ---\n" + done.stderr, encoding="utf-8")
         try:
-            summary = json.loads(done.stdout).get("result") or ""
+            output = json.loads(done.stdout)
         except json.JSONDecodeError:
-            summary = (done.stdout or done.stderr)[-2000:]
-        return AgentRun(done.returncode, summary)
+            return AgentRun(done.returncode, (done.stdout or done.stderr)[-2000:])
+        return AgentRun(done.returncode, output.get("result") or "", costs_by_model(output))

@@ -70,6 +70,10 @@ The machine has to stay awake. In the morning, read `~/.redcheck-harness/nights/
 
 Two locks, in case one fails. The gate runs as the hook. On top of that, the agent starts with `--permission-mode dontAsk` and an `--allowedTools` list built from the contract, so Claude Code itself denies anything outside it, even if the hook didn't load.
 
+## Opus plans, Sonnet types
+
+Sessions under the harness run on Opus (night: `--model opus`; day: `connect` sets `"model": "opus"` in the repo's local settings unless you chose one). Opus may hand code that is already decided to a cheaper Sonnet subagent (`implementer` at night, the `Agent` tool with `model: sonnet` by day). It decides case by case whether that saves money: the subagent starts cold, so small changes are cheaper to write directly. The criteria are in `delegation.py`; the night report shows the cost per model so you can check them. The gate holds the subagent to the same contract.
+
 ## Tool mapping
 
 | Claude Code tool | Effect for the gate |

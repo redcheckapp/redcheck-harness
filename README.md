@@ -21,6 +21,7 @@ model ──asks──► agent (Claude Code / Codex / OpenCode) ──hook─�
 - **Commands are read like the shell reads them.** Operators outside quotes, `$` and backticks are denied. Git commands that print file contents must name their files.
 - **The agent is told the contract.** When a session starts, a second hook gives the agent a summary of the active contract, so it plans inside the rules instead of learning them one denial at a time. It only informs: the gate still decides.
 - **Memory between sessions.** Agents can leave notes for the next agent, append-only: a new file of at most 150 lines in an inbox outside the repo, never a change to an existing one. `review` offers to open a short PR adding them to the repo's `agent-notes/`; what you merge is what agents read as reviewed.
+- **Opus plans, Sonnet types.** With Claude Code, the session runs on Opus, which may hand code it has already decided to a cheaper Sonnet subagent when that saves money. The night report shows the cost per model.
 - **Evidence.** Every decision is logged and chained by hash, so a changed or deleted line shows. Each allowed change spends budget from the contract; reads are free.
 - **Limits.** The gate can't see inside a program it allows (`npm run test` runs whatever the tests do). Pair it with the agent's own sandbox.
 
@@ -35,12 +36,12 @@ workspace/
 └── redcheck-backend/    ← python3 -m harness connect ../redcheck-backend
 ```
 
-`connect` adds two hooks to that repo's `.claude/settings.local.json`: the gate (`PreToolUse`) and the contract brief (`SessionStart`) (gitignored, keeps what's already there). From then on:
+`connect` edits that repo's `.claude/settings.local.json` (gitignored), keeping what's already there: it adds the gate (`PreToolUse`) and the contract brief (`SessionStart`) hooks, lets sessions reach the memory inbox, and sets the model to Opus unless you chose one. Run it again after updating the harness. From then on:
 
 - Open the agent **inside the repo** (`cd redcheck-frontend && claude`). A session started at the workspace root doesn't load that repo's settings and isn't gated.
 - Restart sessions that were already open, since Claude Code loads hooks at startup.
 - Without an active contract the agent can only read. Contracts and evidence live in `~/.redcheck-harness/` (set `REDCHECK_HARNESS_HOME` to move it).
-- `python3 -m harness disconnect <repo>` removes the hook.
+- `python3 -m harness disconnect <repo>` undoes it.
 
 ## Writing a spec and a contract
 
@@ -83,7 +84,7 @@ python3 -m harness drafts                   # contracts the agent proposed in ~/
 |---|---|---|
 | Person | Present | Away; approves the contract beforehand |
 | Loop | One interactive session | A fresh agent per task, state in files, resumes after a crash |
-| Output | The work, checked with `check` | One `agent/night-*` branch per task and a morning report |
+| Output | The work, checked with `check` | One `agent/night-*` branch per task and a morning report with the cost per model |
 | Extra rules | | Nothing remote, never agent instructions (`CLAUDE.md`, `AGENTS.md`, `.claude/`) |
 
 ```bash
@@ -102,7 +103,7 @@ Examples in `examples/`: a day contract, a night contract and a night plan.
 
 | Agent | How | Status |
 |---|---|---|
-| Claude Code | `PreToolUse` command hook | Used in real day and night sprints |
+| Claude Code | `PreToolUse` command hook; Opus plans and may delegate code to Sonnet | Used in real day and night sprints |
 | Codex | `PreToolUse` command hook | Tested against the documented payloads |
 | OpenCode | JavaScript plugin that calls the Python gate | Tested by loading the plugin under Node |
 
@@ -111,7 +112,7 @@ Setup for each one is in its folder under `adapters/`.
 ## Layout
 
 ```
-harness/          core: contract validator, gate, brief, evidence, checks, night loop, CLI
+harness/          core: spec and contract validators, drafts, gate, brief, memory, evidence, checks, night loop, review, CLI
 adapters/         one folder per agent; the only agent-specific code
 examples/         sample contracts and night plan
 learn/agent_loop/ a minimal agent loop, to see what a harness does

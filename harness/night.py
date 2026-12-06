@@ -19,7 +19,7 @@ import json
 import re
 import subprocess
 from fnmatch import fnmatch
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Callable, Protocol
@@ -44,6 +44,7 @@ TASK_FIELDS = {"id", "spec", "notes", "timeout_minutes"}
 class AgentRun:
     exit_code: int
     summary: str  # the agent's own final words, for the morning report
+    costs: dict[str, float] = field(default_factory=dict)  # USD per model, when the agent reports it
 
 
 class Agent(Protocol):
@@ -51,6 +52,10 @@ class Agent(Protocol):
 
     def preflight(self, contract: Contract) -> list[str]:
         """Problems that would make an unattended run unsafe or useless. Empty means ready."""
+        ...
+
+    def guidance(self, contract: Contract) -> list[str]:
+        """Extra prompt lines only this agent understands (e.g. how to delegate to a cheaper model)."""
         ...
 
     def run(self, prompt: str, contract: Contract, timeout_seconds: int, log_path: Path) -> AgentRun:
@@ -121,7 +126,7 @@ def load_plan(path: str | Path, root: str) -> Plan:
     return Plan(tasks, failures)
 
 
-def build_prompt(task: Task, contract: Contract) -> str:
+def build_prompt(task: Task, contract: Contract, guidance: list[str] | tuple[str, ...] = ()) -> str:
     lines = [
         f"You are working unattended overnight under contract {contract.id}. Nobody will answer questions until morning.",
         f"Your task: implement the spec at {task.spec}. Read it first; it is the source of truth.",
@@ -133,6 +138,7 @@ def build_prompt(task: Task, contract: Contract) -> str:
         *rules(contract),
         "You are already on a branch made for this task. Do not switch or create branches, and do not push.",
         *brief_lines(contract.scope.root),
+        *guidance,
         "Before your summary, if you learned something the next agent would need, leave it as a new memory note.",
         "When you finish, run the project's checks, commit your work on this branch, and end with a short summary: "
         "what you did, what is left, and anything the person should review in the morning.",
@@ -274,9 +280,10 @@ class NightRun:
             left = self.contract.limits.expires_at - self.clock() - timedelta(minutes=5)
             timeout = int(min(timedelta(minutes=task.timeout_minutes), left).total_seconds())
             self.say(f"[{task.id}] agent running (up to {timeout // 60} min)...")
-            outcome = self.agent.run(build_prompt(task, self.contract), self.contract, timeout,
+            prompt = build_prompt(task, self.contract, self.agent.guidance(self.contract))
+            outcome = self.agent.run(prompt, self.contract, timeout,
                                      self.dir / f"{task.id}.log")
-            record.update(agent_exit=outcome.exit_code, summary=outcome.summary[-3000:])
+            record.update(agent_exit=outcome.exit_code, summary=outcome.summary[-3000:], costs=outcome.costs)
 
             if _git(self.root, "status", "--porcelain"):
                 # Work the agent left without committing: keep it, but out of the branch.
@@ -318,6 +325,22 @@ def denials_between(contract_id: str, start: str, end: str) -> list[dict]:
     return [r for r in records if not r["allowed"] and start <= r["time"] <= end]
 
 
+def _total_costs(records) -> dict[str, float]:
+    total: dict[str, float] = {}
+    for record in records:
+        for model, usd in (record.get("costs") or {}).items():
+            total[model] = total.get(model, 0.0) + usd
+    return total
+
+
+def format_costs(costs: dict[str, float]) -> str:
+    """'$0.41 (claude-opus-5-5 $0.30, claude-sonnet-5-5 $0.11)': enough to judge whether delegating paid off."""
+    if not costs:
+        return "not reported by the agent"
+    parts = ", ".join(f"{model} ${usd:.2f}" for model, usd in sorted(costs.items(), key=lambda kv: -kv[1]))
+    return f"${sum(costs.values()):.2f} ({parts})"
+
+
 def morning_report(state: dict, contract: Contract) -> str:
     tasks = state["tasks"]
     counts: dict[str, int] = {}
@@ -332,6 +355,7 @@ def morning_report(state: dict, contract: Contract) -> str:
         f"- Base: `{state['base_branch']}` at `{state['base_commit'][:8]}`.",
         "- Tasks: " + ", ".join(f"{n} {status}" for status, n in sorted(counts.items())) + ".",
         f"- Budget used: {evidence.effects_used(contract.id, contract.version)}/{contract.limits.max_effects} effects.",
+        f"- Cost: {format_costs(_total_costs(tasks.values()))}.",
     ]
     if state.get("stopped_because"):
         lines.append(f"- **Stopped early:** {state['stopped_because']}.")
@@ -343,6 +367,8 @@ def morning_report(state: dict, contract: Contract) -> str:
         lines += [f"## {task_id}: {record['status']}", ""]
         if "branch" in record:
             lines.append(f"- Branch: `{record['branch']}` ({record.get('commits', 0)} commits)")
+        if record.get("costs"):
+            lines.append(f"- Cost: {format_costs(record['costs'])}")
         if record.get("postconditions"):
             checks = ", ".join(f"{k} {'PASS' if v else 'FAIL'}" for k, v in record["postconditions"].items())
             lines.append(f"- Postconditions: {checks}")
