@@ -97,6 +97,10 @@ class AuthorityTest(unittest.TestCase):
         errors = errors_for(lambda c: c["authority"]["commands"].append("git push"))
         self.assertTrue(any("needs the 'git-remote' effect" in e for e in errors))
 
+    def test_gh_needs_git_remote(self):
+        errors = errors_for(lambda c: c["authority"]["commands"].append("gh pr create"))
+        self.assertTrue(any("'gh pr create' needs the 'git-remote' effect" in e for e in errors))
+
 
 class LimitsTest(unittest.TestCase):
     def test_date_without_timezone_is_ambiguous(self):

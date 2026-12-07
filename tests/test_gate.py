@@ -185,6 +185,12 @@ class CommandArgumentsTest(GateTestCase):
     def test_secret_as_argument(self):
         self.assertDenied(self.run_action("cat .env"), "looks like a secret")
 
+    def test_env_templates_are_not_secrets(self):
+        (self.project / "example.env").write_text("TOKEN=\n", encoding="utf-8")
+        self.assertAllowed(self.run_action("cat example.env"))
+        self.assertAllowed(Action("read", "Read", path=str(self.project / "example.env")))
+        self.assertDenied(Action("read", "Read", path=str(self.project / ".env")), "looks like a secret")
+
     def test_secret_in_home_as_argument(self):
         self.assertDenied(self.run_action("cat ~/.ssh/id_rsa"), "looks like a secret")
 

@@ -29,7 +29,7 @@ class BriefTest(GateTestCase):
         self.assertIn("C-0001 v1 (day)", text)
         self.assertIn("specs/routine-row-overflow.md", text)
         self.assertIn("You may write only: src/components/*, src/utils/*", text)
-        self.assertIn("You may not even read: *.env", text)
+        self.assertIn("You may not even read: .env", text)
         self.assertIn("npm run test, npx tsc -b --noEmit", text)
         self.assertIn("no ;, &&, |", text)
         self.assertIn("170 of 200 effects left", text)

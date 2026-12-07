@@ -242,6 +242,9 @@ def validate(data: Any, now: datetime | None = None) -> list[str]:
                 errors.append(f"authority.commands: '{command}' needs the 'git-local' effect.")
             if words[:2] == ["git", "push"] and "git-remote" not in effects:
                 errors.append(f"authority.commands: '{command}' needs the 'git-remote' effect.")
+            if words[0] == "gh" and "git-remote" not in effects:
+                # gh talks to GitHub: a pull request publishes the agent's branch just as a push does
+                errors.append(f"authority.commands: '{command}' needs the 'git-remote' effect.")
         if "push-main" in effects and not any(c.split()[:2] == ["git", "push"] for c in commands):
             errors.append("authority.effects has 'push-main' but 'git push' is not a command. Fix: add it, or drop the effect.")
 

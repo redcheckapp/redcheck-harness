@@ -17,7 +17,7 @@ from datetime import datetime
 
 from .contract import EFFECTS, Contract
 from .gate import COMMIT_FORMAT
-from .push import NIGHT_BRANCH_PREFIX, PUSH_FORM
+from .push import NIGHT_BRANCH_PREFIX, PR_FORM, PUSH_FORM
 from .memory import brief_lines
 from .state import HARNESS_CODE, drafts_dir
 
@@ -42,6 +42,9 @@ def push_rules(contract: Contract) -> list[str]:
         return ["You may not push or touch remotes."]
     lines = [f"When your work is committed, publish your branch with exactly '{PUSH_FORM}'. "
              "Never force, delete, push tags, or push main, master or the default branch."]
+    if "gh pr create" in contract.authority.commands:
+        lines.append(f"Then you may open a pull request from that branch with '{PR_FORM}'. "
+                     "Never merge it: a person does.")
     if contract.mode == "night":
         lines.append(f"At night you may push only branches named {NIGHT_BRANCH_PREFIX}....")
     if "push-main" in contract.authority.effects:

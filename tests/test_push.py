@@ -160,12 +160,45 @@ class HotfixTest(PushTestCase):
         self.assertAllowed(Action("run", "Bash", command="python3 -m harness check", cwd=str(HARNESS_CODE)))
 
 
+class PullRequestTest(PushTestCase):
+    def setUp(self):
+        super().setUp()
+        def change(data):
+            data["authority"]["effects"].append("git-remote")
+            data["authority"]["commands"] += ["git push", "gh pr create"]
+        self.activate(change)
+        (self.project / ".env").write_text("TOKEN=x", encoding="utf-8")
+
+    def pr(self, arguments):
+        return Action("run", "Bash", command=f"gh pr create {arguments}", cwd=str(self.project))
+
+    def test_an_agent_opens_a_pull_request_from_its_branch(self):
+        self.assertAllowed(self.pr('--title "feat: badge" --body "Adds the badge."'))
+        self.assertAllowed(self.pr('--base main --title "fix: x" --body "Why."'))
+
+    def test_only_on_this_repo_from_this_branch(self):
+        for arguments in ("--repo other/repo --title t --body b", "-R other/repo --title t --body b",
+                          "--repo=other/repo --title t", "--head someone:main --title t", "-H feat/x --title t"):
+            with self.subTest(arguments):
+                self.assertDenied(self.pr(arguments), "another repo or branch")
+
+    def test_the_body_cannot_come_from_a_secret(self):
+        self.assertDenied(self.pr("--title t --body-file .env"), "looks like a secret")
+
+    def test_the_brief_says_how(self):
+        text = brief(load_contract(active_contract_path(), NOW), "", NOW)
+        self.assertIn("gh pr create --title", text)
+        self.assertIn("Never merge it", text)
+
+
 class DraftPushTest(PushTestCase):
     def test_drafts_let_agents_push_and_hotfix_drafts_push_main(self):
         write_spec(self.project, "specs/hotfix.md")
         spec = load_spec(self.project / "specs" / "hotfix.md")
         day = make_draft(spec, self.project, "specs/hotfix.md", "day", NOW, "C-0001")
         self.assertIn("git push", day["authority"]["commands"])
+        self.assertIn("gh pr create", day["authority"]["commands"])
+        self.assertEqual(day["scope"]["forbidden"][0], ".env")
         self.assertIn("git-remote", day["authority"]["effects"])
         self.assertNotIn("push-main", day["authority"]["effects"])
         hotfix = make_draft(spec, self.project, "specs/hotfix.md", "hotfix", NOW, "C-0002")

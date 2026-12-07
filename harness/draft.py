@@ -2,7 +2,8 @@
 
 The spec already says what "done" means, so the draft takes its acceptance
 criteria as postconditions, binds itself to that exact spec (spec_sha256), and
-lets the criteria's commands run, plus git up to pushing the agent's own branch.
+lets the criteria's commands run, plus git up to pushing the agent's own branch
+and opening a pull request from it.
 The rest is a starting point the person edits. A hotfix draft also grants
 'push-main': its spec's criteria must cover the whole test suite, since they are
 what the gate checks before main moves (see push.py).
@@ -23,8 +24,10 @@ from pathlib import Path
 from .spec import Spec
 from .state import active_contract_path, drafts_dir, state_dir
 
-DEFAULT_FORBIDDEN = ["*.env", "*.env.*", ".github/*"]
-GIT_COMMANDS = ["git status", "git diff", "git log", "git add", "git commit", "git push"]
+# ".env" holds the secrets; "*.env" would also hide templates such as example.env, which agents keep up to date.
+# A .env in a subfolder is still a secret: the gate never lets an agent touch one, whatever the contract says.
+DEFAULT_FORBIDDEN = [".env", "*.env.*", ".github/*"]
+GIT_COMMANDS = ["git status", "git diff", "git log", "git add", "git commit", "git push", "gh pr create"]
 MODES = ("day", "night", "hotfix")  # a hotfix is a day contract that may also push the main line
 DAY_LENGTH = timedelta(hours=8)
 NIGHT_STARTS_AT = 23  # local hour

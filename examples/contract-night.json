@@ -8,7 +8,7 @@
   "scope": {
     "root": "/path/to/redcheck-frontend",
     "write": ["src/utils/*"],
-    "forbidden": ["*.env", ".github/*", "package.json", "package-lock.json"]
+    "forbidden": [".env", ".github/*", "package.json", "package-lock.json"]
   },
   "authority": {
     "effects": ["read", "write", "run", "git-local"],

@@ -64,15 +64,15 @@ workspace/               ← python3 -m harness connect ..
 | `spec_sha256` | The spec's hash. If the spec changes, `activate`, `check` and `night` refuse until a new version of the contract is written |
 | `scope.root` | Absolute path of the repo |
 | `scope.write` | Patterns relative to the root (`src/utils/*.test.ts`). Everything else is read-only. Never the spec |
-| `scope.forbidden` | Not even readable (`*.env`). Never the spec: the agent must read it |
+| `scope.forbidden` | Not even readable (`.env`; templates like `example.env` stay editable, and a `.env` anywhere is always off-limits). Never the spec: the agent must read it |
 | `authority.effects` | `read`, `write`, `run`, `git-local`, `network`, `git-remote`, `push-main`, `publish` |
-| `authority.commands` | Plain commands, arguments allowed after them (`git add` allows `git add src/a.ts`). Commands need `run`, git commands `git-local`, `git push` needs `git-remote` |
+| `authority.commands` | Plain commands, arguments allowed after them (`git add` allows `git add src/a.ts`). Commands need `run`, git commands `git-local`, `git push` and `gh` commands need `git-remote` |
 | `limits` | `starts_at`, `expires_at` (with timezone) and `max_effects` (writes and commands; reads are free) |
 | `postconditions` | `{"id", "command", "expect": "exit 0"}`. Must include every acceptance criterion of the spec |
 
 Night contracts last at most 12 hours, never push the main line and never touch agent instructions. Unknown fields make a contract invalid.
 
-**Pushing.** With `git-remote` and `git push`, the agent publishes its own branch in one form only: `git push -u origin <branch>`. No force, deletions, tags or refspecs, and never `main`, `master` or the remote's default branch. At night, only `agent/...` branches. Drafts allow it by default.
+**Pushing.** With `git-remote` and `git push`, the agent publishes its own branch in one form only: `git push -u origin <branch>`. No force, deletions, tags or refspecs, and never `main`, `master` or the remote's default branch. At night, only `agent/...` branches. With `gh pr create` too, it opens a pull request from that branch on the same repo (`--repo` and `--head` are denied); merging stays with the person. Drafts allow both by default.
 
 **Hotfix to main.** `draft specs/x.md hotfix` adds `push-main` (day only). Activating it is how you ask for it. The gate then lets `git push origin main` through only if `python3 -m harness check` passed on that exact commit with a clean tree, and the push doesn't change or delete any existing test (adding tests is fine). So the hotfix spec's criteria should run the whole test suite.
 

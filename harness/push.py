@@ -14,6 +14,10 @@ for it. Even then the agent's word is not enough. The gate lets it through only 
 - the push does not change or delete any test that already exists upstream, so
   "the tests pass" can't mean "the tests were edited until they pass".
 
+With 'gh pr create' too, the agent opens a pull request from the branch it pushed,
+on this repo: --repo and --head are denied, so it can't open one elsewhere or for
+someone else's branch. A pull request asks a person to merge; it changes no branch.
+
 This is the only part of the gate that asks git about the repo. If git can't
 answer, the push is denied.
 """
@@ -30,6 +34,8 @@ from .contract import Contract
 MAIN_LINE = ("main", "master")
 NIGHT_BRANCH_PREFIX = "agent/"
 PUSH_FORM = "git push -u origin <branch>"
+PR_FORM = 'gh pr create --title "<type: what changed>" --body "<why and what>"'
+PR_OTHER_TARGET_FLAGS = ("-R", "--repo", "-H", "--head")
 UPSTREAM_FLAGS = ("-u", "--set-upstream")
 BRANCH_NAME = re.compile(r"^[A-Za-z0-9._][A-Za-z0-9._/-]*$")
 # Files that look like tests in the RedCheck stacks: Java (src/test, *Test.java), TS (*.test.ts,
@@ -96,6 +102,15 @@ def _hotfix(cwd: Path, remote: str, branch: str, contract: Contract) -> str | No
     if tests:
         return (f"The push changes or deletes tests that already exist on {remote}/{branch}: {', '.join(tests[:5])}. "
                 "A hotfix may add tests, never edit existing ones to make them pass. Ask the person.")
+    return None
+
+
+def check_pr(words: list[str]) -> str | None:
+    """Why this `gh pr create` is denied, or None if it may run."""
+    flag = next((w for w in words[3:] if w.startswith(PR_OTHER_TARGET_FLAGS)), None)
+    if flag:
+        return (f"'{flag}' would open the pull request on another repo or branch. Push your branch first, "
+                f"then from it: {PR_FORM}.")
     return None
 
 

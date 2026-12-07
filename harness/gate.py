@@ -36,7 +36,7 @@ from pathlib import Path, PurePosixPath
 from . import evidence
 from .contract import AGENT_INSTRUCTION_FILES, EFFECTS, Contract, ContractError, load_contract
 from .memory import MAX_NOTE_LINES, NOTES_FOLDER, is_note_path, memory_dir
-from .push import check_push
+from .push import check_pr, check_push
 from .state import HARNESS_CODE, active_contract_path, drafts_dir, state_dir
 
 NO_EFFECT = "none"  # tools that only talk to the person or plan (no effect on the world)
@@ -314,6 +314,8 @@ def _check_arguments(command: str, cwd: Path, contract: Contract) -> str | None:
             return f"The argument '{word}' points at a path the agent can't touch. {problem}"
     if words[:2] == ["git", "push"]:
         return check_push(words, cwd, contract)
+    if words[:3] == ["gh", "pr", "create"]:
+        return check_pr(words)
     return _check_commit(words) or _check_git_content(words, cwd, contract)
 
 
