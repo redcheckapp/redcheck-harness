@@ -12,11 +12,12 @@ it didn't write.
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 
 # (first, last, what it is, what to write instead)
 BANNED_RANGES = (
-    (0x2013, 0x2014, "a long dash", "use ':', ',', parentheses or a plain '-'"),
+    (0x2013, 0x2014, "a long dash", "use ';', ',', parentheses or a plain '-'"),
     (0x2190, 0x21FF, "an arrow", "use words or '->'"),
     (0x27F0, 0x27FF, "an arrow", "use words or '->'"),
     (0x2900, 0x297F, "an arrow", "use words or '->'"),
@@ -57,4 +58,50 @@ def style_problem(new: str, old: str = "") -> str | None:
 
 
 STYLE_RULE = ("In anything you write (files, commit messages, pull requests) never add arrows like '→', "
-              "long dashes '—' or '–', emojis, or quotes like '«»' or '“”': use plain double quotes \".")
+              "long dashes '—' or '–', emojis, or quotes like '«»' or '“”'; use plain double quotes \".")
+
+
+# "Label: explanation" is the other tell. The person uses ':' rarely and ';' often, so colons are
+# rationed, not banned: a text may add FREE_COLONS of them, plus one more for each ';' it adds.
+# Colons are everywhere in code, so this rule only reads prose (text files, commit messages,
+# pull request texts), outside code spans and blocks.
+PROSE_SUFFIXES = (".md", ".mdx", ".markdown", ".txt", ".rst")
+FREE_COLONS = 1
+PROSE_COLON = re.compile(r"(?<=\S):(?=[*_]*(?:\s|$))")  # "**Fast:** it caches" too
+SEMICOLON = re.compile(r";(?=\s|$)")
+CODE_SPAN = re.compile(r"`[^`\n]*`")
+# Lines that are data, not prose: YAML keys (front matter) and Markdown link definitions.
+DATA_LINE = re.compile(r"^\s*(?:-\s+)?[a-z_][a-z0-9_-]*:(?:\s|$)|^\s*\[[^\]]+\]:\s")
+
+COLON_RULE = ("In prose (Markdown and text files, commit messages, pull requests) use ':' sparingly and prefer ';'; "
+              "avoid 'label: explanation' lines. Each text may add one such colon, plus one more for each ';' it adds.")
+
+
+def _prose_lines(text: str) -> list[str]:
+    """The lines of prose in a text, with code spans removed and code blocks and data lines skipped."""
+    lines, fenced = [], False
+    for line in text.splitlines():
+        if line.lstrip().startswith(("```", "~~~")):
+            fenced = not fenced
+        elif not fenced and not DATA_LINE.match(line):
+            lines.append(CODE_SPAN.sub("", line))
+    return lines
+
+
+def prose_colons(text: str) -> int:
+    """How many colons in the text introduce an explanation, outside code."""
+    return sum(len(PROSE_COLON.findall(line)) for line in _prose_lines(text))
+
+
+def prose_semicolons(text: str) -> int:
+    return sum(len(SEMICOLON.findall(line)) for line in _prose_lines(text))
+
+
+def colon_problem(new: str, old: str = "") -> str | None:
+    """Why the prose can't be written, or None if its colons stay within the ration."""
+    colons = prose_colons(new) - prose_colons(old)
+    allowed = FREE_COLONS + max(prose_semicolons(new) - prose_semicolons(old), 0)
+    if colons <= allowed:
+        return None
+    return (f"The text adds {colons} colons after a word but may add only {allowed}. "
+            f"Turn some into ';', a comma or a new sentence. {COLON_RULE}")

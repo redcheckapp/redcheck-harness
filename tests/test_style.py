@@ -8,7 +8,7 @@ from adapters.opencode.hook import to_actions as opencode_actions
 from harness.brief import brief
 from harness.contract import load_contract
 from harness.gate import Action, active_contract_path
-from harness.style import added_banned, style_problem
+from harness.style import added_banned, colon_problem, prose_colons, style_problem
 from tests.test_gate import NOW, GateTestCase
 
 ARROW, EM_DASH, EN_DASH, ROCKET, CHECK = "→", "—", "–", "\U0001F680", "✅"
@@ -33,6 +33,28 @@ class StyleTest(unittest.TestCase):
         reason = style_problem(f"x {EM_DASH} y {GUILLEMETS}")
         self.assertIn("U+2014", reason)
         self.assertIn("plain double quotes", reason)
+
+
+class ProseColonTest(unittest.TestCase):
+    def test_label_colons_are_counted(self):
+        for text in ("Note: this matters", "**Fast:** it caches", "- Why: because", "We need three things:"):
+            self.assertEqual(prose_colons(text), 1, text)
+
+    def test_colons_that_are_not_prose_are_ignored(self):
+        text = ("Open https://example.com at 12:30; then run `a: b`.\n"
+                "---\nname: my-note\ndescription: one line\n---\n"
+                "[docs]: https://example.com\n```ts\nconst a: number = 1\n```")
+        self.assertEqual(prose_colons(text), 0)
+
+    def test_one_colon_is_free_and_each_semicolon_buys_another(self):
+        self.assertIsNone(colon_problem("Why: because users asked."))
+        self.assertIn("may add only 1", colon_problem("Why: because.\nHow: with a cache."))
+        self.assertIsNone(colon_problem("Why: because; it was slow.\nHow: with a cache."))
+
+    def test_only_added_colons_count(self):
+        old = "A: one.\nB: two.\nC: three."
+        self.assertIsNone(colon_problem(old + "\nD: four.", old))
+        self.assertIsNotNone(colon_problem(old + "\nD: four.\nE: five.", old))
 
 
 class GateStyleTest(GateTestCase):
@@ -68,6 +90,26 @@ class GateStyleTest(GateTestCase):
         self.assertDenied(run(f'gh pr create --title "feat: x" --body "a {ARROW} b"'), "U+2192")
         self.assertAllowed(run('git commit -m "feat: add badge, with -> arrows"'))
 
+    def test_prose_files_ration_label_colons(self):
+        self.activate(lambda c: c["scope"]["write"].append("docs/*"))
+        doc, code = self.project / "docs" / "a.md", self.project / "docs" / "a.ts"
+        write = lambda path, text: Action("write", "Write", path=str(path), text=text, lines=1)  # noqa: E731
+        self.assertDenied(write(doc, "Speed: it caches.\nCost: it is free."), "label: explanation")
+        self.assertAllowed(write(doc, "Speed: it caches results."))
+        self.assertAllowed(write(doc, "It caches results; that is why it is fast."))
+        self.assertAllowed(write(code, "const speed: number = 1"))
+
+    def test_commit_and_pull_request_prose_ration_label_colons(self):
+        run = lambda command: Action("run", "Bash", command=command, cwd=str(self.project))  # noqa: E731
+        self.assertAllowed(run('git commit -m "feat(ui): add badge"'))
+        self.assertAllowed(run("git commit -m 'feat: add badge' -m 'Why: users asked'"))
+        self.assertDenied(run("git commit -m 'feat: add badge' -m 'Why: users asked' -m 'How: a flag'"),
+                          "label: explanation")
+        self.assertDenied(run('git commit -m "feat: add badge\n\nWhy: users asked\nHow: a flag"'), "label: explanation")
+        self.assertDenied(run('gh pr create --title "feat: x" --body "Summary: adds x. Tests: pass"'),
+                          "label: explanation")
+        self.assertAllowed(run('gh pr create --title "feat: x" --body "Adds x; users asked for it."'))
+
     def test_a_banned_character_does_not_hide_a_scope_denial(self):
         self.assertDenied(Action("write", "Edit", path=str(self.project / "package.json"), text=ARROW, replaced=""),
                           "not in C-0001's writable paths")
@@ -75,6 +117,7 @@ class GateStyleTest(GateTestCase):
     def test_the_brief_states_the_rule(self):
         self.assertIn("never add arrows", brief(load_contract(active_contract_path(), NOW), "", NOW))
         self.assertIn("never add arrows", brief(None, "there is no active contract", NOW))
+        self.assertIn("label: explanation", brief(load_contract(active_contract_path(), NOW), "", NOW))
 
 
 class AdapterTextTest(unittest.TestCase):

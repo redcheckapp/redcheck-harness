@@ -20,7 +20,7 @@ Rules:
 - Pushes follow push.py: own branches only; the main line only for a
   hotfix contract, on a commit the harness checked.
 - Agents never add arrows, long dashes, emojis or typographic quotes to any
-  text, file or command (see style.py). A write whose text the adapter can't
+  text, file or command, nor 'label: explanation' colons to prose (see style.py). A write whose text the adapter can't
   show is denied.
 - Unknown tools are denied. The adapter denies too if the gate itself fails.
 - Every decision is recorded as evidence. If it can't be recorded, the
@@ -41,7 +41,7 @@ from .contract import AGENT_INSTRUCTION_FILES, EFFECTS, Contract, ContractError,
 from .memory import MAX_NOTE_LINES, NOTES_FOLDER, is_note_path, memory_dir
 from .push import check_pr, check_push
 from .state import HARNESS_CODE, active_contract_path, drafts_dir, state_dir
-from .style import style_problem
+from .style import PROSE_SUFFIXES, colon_problem, style_problem
 
 NO_EFFECT = "none"  # tools that only talk to the person or plan (no effect on the world)
 
@@ -269,7 +269,8 @@ def _check_git_content(words: list[str], cwd: Path, contract: Contract) -> str |
 
 
 COMMIT_TYPES = ("feat", "fix", "docs", "test", "refactor", "perf", "style", "build", "ci", "chore", "revert")
-COMMIT_SUBJECT = re.compile(rf"^({'|'.join(COMMIT_TYPES)})(\([a-z0-9._/-]+\))?!?: \S")
+COMMIT_PREFIX = rf"^({'|'.join(COMMIT_TYPES)})(\([a-z0-9._/-]+\))?!?: "
+COMMIT_SUBJECT = re.compile(COMMIT_PREFIX + r"\S")
 COMMIT_FORMAT = (f"Commit messages follow 'type: what changed', with type one of {', '.join(COMMIT_TYPES)} "
                  "(e.g. 'test: cover sortTasksByPriority'), passed with -m.")
 
@@ -359,17 +360,41 @@ def _current_text(path: str | None) -> str:
         return ""
 
 
+def _prose_in_command(command: str) -> str:
+    """The prose a command publishes: a commit message without its 'type:' prefix, a pull request's title and body."""
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        return ""  # unparseable commands are denied elsewhere
+    if words[:2] == ["git", "commit"]:
+        flags, prefixes = ("-m", "--message"), ("--message=",)
+        first = _commit_message(words)
+        texts = [first] if first is not None else []
+    elif words[:3] == ["gh", "pr", "create"]:
+        flags, prefixes, texts = ("--title", "-t", "--body", "-b"), ("--title=", "--body="), []
+    else:
+        return ""
+    # every value of those flags, not just the first: a second -m is the commit's body
+    texts += [words[i + 1] for i, w in enumerate(words[:-1]) if w in flags]
+    texts += [w.split("=", 1)[1] for w in words if w.startswith(prefixes)]
+    return "\n".join(re.sub(COMMIT_PREFIX, "", t) for t in dict.fromkeys(texts))
+
+
 def _check_style(action: Action) -> str | None:
     """The text an allowed write or command would add must follow style.py."""
     if action.effect == "run":
-        return style_problem(action.command or "")
+        command = action.command or ""
+        return style_problem(command) or colon_problem(_prose_in_command(command))
     if action.effect != "write":
         return None
     if action.text is None:
         return ("The gate can't see the text this call writes, so it is denied. "
                 "Use a tool that shows the content (Write, Edit, a patch).")
     replaced = action.replaced if action.replaced is not None else _current_text(action.path)
-    return style_problem(action.text, replaced)
+    problem = style_problem(action.text, replaced)
+    if not problem and Path(action.path or "").suffix.lower() in PROSE_SUFFIXES:
+        problem = colon_problem(action.text, replaced)
+    return problem
 
 
 def decide(action: Action, contract: Contract | None, now: datetime, why_no_contract: str = "",
