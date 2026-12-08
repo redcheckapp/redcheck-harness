@@ -20,6 +20,7 @@ model ──asks──► agent (Claude Code / Codex / OpenCode) ──hook─�
 - **Only a person activates contracts.** An agent can write a draft; activating it requires typing its id at a terminal.
 - **Commands are read like the shell reads them.** Operators outside quotes, `$` and backticks are denied. Git commands that print file contents must name their files.
 - **Commits follow `type: what changed`** (`feat`, `fix`, `docs`, `test`, `refactor`, `chore`…). The gate denies any other commit message.
+- **No typographic tells.** Agents never add arrows (`→`), long dashes (`—`, `–`), emojis or quotes other than plain `"` (`«»`, `“”`) to anything they write: files, commit messages, pull requests. Only what a call adds counts, so a file that already has them can still be edited. Adapters hand the gate the text each write adds; a write whose text it can't see is denied.
 - **The agent is told the contract.** When a session starts, a second hook gives the agent a summary of the active contract, so it plans inside the rules instead of learning them one denial at a time. It only informs: the gate still decides.
 - **Memory between sessions.** Agents can leave notes for the next agent, append-only: a new file of at most 150 lines in an inbox outside the repo, never a change to an existing one. `review` offers to open a short PR adding them to the repo's `agent-notes/`; what you merge is what agents read as reviewed.
 - **Opus plans, Sonnet types.** With Claude Code, the session runs on Opus, which may hand code it has already decided to a cheaper Sonnet subagent when that saves money. The night report shows the cost per model.
@@ -118,7 +119,7 @@ Setup for each one is in its folder under `adapters/`.
 ## Layout
 
 ```
-harness/          core: spec and contract validators, drafts, gate, push rules, brief, memory, evidence, checks, night loop, review, CLI
+harness/          core: spec and contract validators, drafts, gate, push rules, style rules, brief, memory, evidence, checks, night loop, review, CLI
 adapters/         one folder per agent; the only agent-specific code
 examples/         sample contracts and night plan
 learn/agent_loop/ a minimal agent loop, to see what a harness does

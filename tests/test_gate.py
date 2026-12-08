@@ -63,7 +63,7 @@ class WithoutContractTest(GateTestCase):
         self.assertAllowed(Action("read", "Read", path=self.p("src/components/A.tsx")))
 
     def test_writing_is_denied(self):
-        self.assertDenied(Action("write", "Edit", path=self.p("src/components/A.tsx")), "there is no active contract")
+        self.assertDenied(Action("write", "Edit", path=self.p("src/components/A.tsx"), text=""), "there is no active contract")
 
     def test_running_is_denied(self):
         self.assertDenied(Action("run", "Bash", command="npm run test", cwd=str(self.project)), "Only reading is allowed")
@@ -75,19 +75,19 @@ class WriteTest(GateTestCase):
         self.activate()
 
     def test_write_inside_scope(self):
-        self.assertAllowed(Action("write", "Edit", path=self.p("src/components/RoutineRow.tsx")))
+        self.assertAllowed(Action("write", "Edit", path=self.p("src/components/RoutineRow.tsx"), text=""))
 
     def test_write_outside_scope(self):
-        self.assertDenied(Action("write", "Edit", path=self.p("package.json")), "not in C-0001's writable paths")
+        self.assertDenied(Action("write", "Edit", path=self.p("package.json"), text=""), "not in C-0001's writable paths")
 
     def test_forbidden_wins_over_writable(self):
-        self.assertDenied(Action("write", "Write", path=self.p("nginx.conf")), "forbidden by C-0001")
+        self.assertDenied(Action("write", "Write", path=self.p("nginx.conf"), text=""), "forbidden by C-0001")
 
     def test_write_outside_root(self):
-        self.assertDenied(Action("write", "Write", path="/tmp/elsewhere.txt"), "outside C-0001's root")
+        self.assertDenied(Action("write", "Write", path="/tmp/elsewhere.txt", text=""), "outside C-0001's root")
 
     def test_agent_cannot_write_the_contracts(self):
-        self.assertDenied(Action("write", "Write", path=str(active_contract_path())), "can never be written by the agent")
+        self.assertDenied(Action("write", "Write", path=str(active_contract_path()), text=""), "can never be written by the agent")
 
 
 class NightInstructionsTest(GateTestCase):
@@ -95,16 +95,16 @@ class NightInstructionsTest(GateTestCase):
 
     def test_nested_claude_md_is_denied_at_night(self):
         self.activate(example="contract-night.json")
-        action = Action("write", "Write", path=self.p("src/utils/CLAUDE.md"))
+        action = Action("write", "Write", path=self.p("src/utils/CLAUDE.md"), text="")
         self.assertDenied(action, "Night contracts never change agent instructions", now=self.NIGHT_NOW)
 
     def test_ordinary_file_in_the_same_folder_is_allowed(self):
         self.activate(example="contract-night.json")
-        self.assertAllowed(Action("write", "Write", path=self.p("src/utils/dates.ts")), now=self.NIGHT_NOW)
+        self.assertAllowed(Action("write", "Write", path=self.p("src/utils/dates.ts"), text=""), now=self.NIGHT_NOW)
 
     def test_the_same_write_is_fine_by_day(self):
         self.activate(lambda c: c["scope"]["write"].append("CLAUDE.md"))
-        self.assertAllowed(Action("write", "Write", path=self.p("CLAUDE.md")))
+        self.assertAllowed(Action("write", "Write", path=self.p("CLAUDE.md"), text=""))
 
 
 class ReadTest(GateTestCase):
@@ -155,17 +155,17 @@ class EffectsAndTimeTest(GateTestCase):
     def test_before_the_window(self):
         self.activate()
         early = datetime(2030, 1, 7, 6, 0, tzinfo=timezone.utc)
-        self.assertDenied(Action("write", "Edit", path=self.p("src/components/A.tsx")), "only starts at", now=early)
+        self.assertDenied(Action("write", "Edit", path=self.p("src/components/A.tsx"), text=""), "only starts at", now=early)
 
     def test_expired_contract_means_read_only(self):
         self.activate()
         late = datetime(2031, 1, 1, tzinfo=timezone.utc)
-        self.assertDenied(Action("write", "Edit", path=self.p("src/components/A.tsx")), "expired", now=late)
+        self.assertDenied(Action("write", "Edit", path=self.p("src/components/A.tsx"), text=""), "expired", now=late)
         self.assertAllowed(Action("read", "Read", path=self.p("src/components/A.tsx")), now=late)
 
     def test_invalid_contract_means_read_only(self):
         self.activate(lambda c: c.update(mode="weekend"))
-        self.assertDenied(Action("write", "Edit", path=self.p("src/components/A.tsx")), "is not valid")
+        self.assertDenied(Action("write", "Edit", path=self.p("src/components/A.tsx"), text=""), "is not valid")
 
 
 class CommandArgumentsTest(GateTestCase):
@@ -298,30 +298,30 @@ class ProtectedPathsTest(GateTestCase):
         self.activate(lambda c: c["scope"].update(write=[".*", ".claude/*"], forbidden=[]))
 
     def test_agent_settings(self):
-        self.assertDenied(Action("write", "Edit", path=self.p(".claude/settings.local.json")), "configures the agent itself")
+        self.assertDenied(Action("write", "Edit", path=self.p(".claude/settings.local.json"), text=""), "configures the agent itself")
 
     def test_mcp_config(self):
-        self.assertDenied(Action("write", "Write", path=self.p(".mcp.json")), "configures the agent itself")
+        self.assertDenied(Action("write", "Write", path=self.p(".mcp.json"), text=""), "configures the agent itself")
 
     def test_other_claude_files_follow_the_contract(self):
-        self.assertAllowed(Action("write", "Write", path=self.p(".claude/rules/style.md")))
+        self.assertAllowed(Action("write", "Write", path=self.p(".claude/rules/style.md"), text=""))
 
     def test_harness_code(self):
-        self.assertDenied(Action("write", "Edit", path=str(REPO / "harness" / "gate.py")), "harness's own code")
+        self.assertDenied(Action("write", "Edit", path=str(REPO / "harness" / "gate.py"), text=""), "harness's own code")
 
 
 class DraftsTest(GateTestCase):
     """(c) Agents may write contract drafts, never activate them."""
 
     def test_draft_without_contract(self):
-        self.assertAllowed(Action("write", "Write", path=str(drafts_dir() / "C-0101.json")))
+        self.assertAllowed(Action("write", "Write", path=str(drafts_dir() / "C-0101.json"), text=""))
 
     def test_only_json_directly_in_drafts(self):
-        self.assertDenied(Action("write", "Write", path=str(drafts_dir() / "notes.txt")), "harness state")
-        self.assertDenied(Action("write", "Write", path=str(drafts_dir() / "sub" / "C-0101.json")), "harness state")
+        self.assertDenied(Action("write", "Write", path=str(drafts_dir() / "notes.txt"), text=""), "harness state")
+        self.assertDenied(Action("write", "Write", path=str(drafts_dir() / "sub" / "C-0101.json"), text=""), "harness state")
 
     def test_denial_without_contract_points_to_drafts(self):
-        self.assertDenied(Action("write", "Edit", path=self.p("src/components/A.tsx")), str(drafts_dir()))
+        self.assertDenied(Action("write", "Edit", path=self.p("src/components/A.tsx"), text=""), str(drafts_dir()))
 
 
 class ActivationCliTest(GateTestCase):

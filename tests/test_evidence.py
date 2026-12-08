@@ -41,7 +41,7 @@ class EvidenceTestCase(unittest.TestCase):
         active_contract_path().write_text(json.dumps(data), encoding="utf-8")
 
     def edit(self, name="A.tsx"):
-        return evaluate(Action("write", "Edit", path=str(self.project / "src" / "components" / name)), NOW)
+        return evaluate(Action("write", "Edit", path=str(self.project / "src" / "components" / name), text=""), NOW)
 
     def read(self):
         return evaluate(Action("read", "Read", path=str(self.project / "src" / "components" / "A.tsx")), NOW)
@@ -51,7 +51,7 @@ class RecordingTest(EvidenceTestCase):
     def test_every_decision_is_recorded(self):
         self.activate()
         self.edit()
-        evaluate(Action("write", "Edit", path=str(self.project / "package.json")), NOW)
+        evaluate(Action("write", "Edit", path=str(self.project / "package.json"), text=""), NOW)
         records = evidence.read_records(evidence.log_path("C-0001"))
         self.assertEqual([r["allowed"] for r in records], [True, False])
         self.assertEqual(records[1]["tool"], "Edit")
@@ -118,7 +118,7 @@ class BudgetTest(EvidenceTestCase):
 
     def test_denied_attempts_do_not_spend_budget(self):
         self.activate(max_effects=1)
-        evaluate(Action("write", "Edit", path=str(self.project / "package.json")), NOW)
+        evaluate(Action("write", "Edit", path=str(self.project / "package.json"), text=""), NOW)
         self.assertTrue(self.edit().allowed)
 
     def test_the_reason_shows_the_budget(self):
@@ -136,7 +136,7 @@ class EvidenceCliTest(EvidenceTestCase):
     def test_summary(self):
         self.activate()
         self.edit()
-        evaluate(Action("write", "Edit", path=str(self.project / "package.json")), NOW)
+        evaluate(Action("write", "Edit", path=str(self.project / "package.json"), text=""), NOW)
         code, out = self.run_cli("C-0001")
         self.assertEqual(code, 0)
         self.assertIn("2 decisions, 1 allowed, 1 denied", out)

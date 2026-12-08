@@ -20,6 +20,7 @@ from .gate import COMMIT_FORMAT
 from .push import NIGHT_BRANCH_PREFIX, PR_FORM, PUSH_FORM
 from .memory import brief_lines
 from .state import HARNESS_CODE, drafts_dir
+from .style import STYLE_RULE
 
 GATE_INTRO = ("A gate outside you checks every tool call against the contract below and denies anything outside it, "
               "with a reason.")
@@ -32,6 +33,7 @@ PLANNING = [
     f"'cd {HARNESS_CODE} && python3 -m harness draft <path> [night]', which leaves scope.write for you to agree "
     "with the person.",
     "The person commits the spec and activates the contract in their own terminal. You can never activate it.",
+    STYLE_RULE,
 ]
 
 
@@ -72,6 +74,7 @@ def rules(contract: Contract) -> list[str]:
         lines.append("You may not run commands.")
     if any(c.split()[:2] == ["git", "commit"] for c in contract.authority.commands):
         lines.append(COMMIT_FORMAT)
+    lines.append(STYLE_RULE)
     lines.append("Git commands that print file contents (diff, show, log -p, grep) must name the files after '--'; "
                  "use --name-only to list them first.")
     if "network" not in contract.authority.effects:

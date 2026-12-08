@@ -19,6 +19,9 @@ Rules:
   notes in the repo (see memory.py).
 - Pushes follow push.py: own branches only; the main line only for a
   hotfix contract, on a commit the harness checked.
+- Agents never add arrows, long dashes, emojis or typographic quotes to any
+  text, file or command (see style.py). A write whose text the adapter can't
+  show is denied.
 - Unknown tools are denied. The adapter denies too if the gate itself fails.
 - Every decision is recorded as evidence. If it can't be recorded, the
   adapter denies the action, because nothing should happen unrecorded.
@@ -38,6 +41,7 @@ from .contract import AGENT_INSTRUCTION_FILES, EFFECTS, Contract, ContractError,
 from .memory import MAX_NOTE_LINES, NOTES_FOLDER, is_note_path, memory_dir
 from .push import check_pr, check_push
 from .state import HARNESS_CODE, active_contract_path, drafts_dir, state_dir
+from .style import style_problem
 
 NO_EFFECT = "none"  # tools that only talk to the person or plan (no effect on the world)
 
@@ -64,6 +68,8 @@ class Action:
     command: str | None = None  # for run
     cwd: str | None = None  # where a command would run
     lines: int | None = None  # for write, when the adapter knows the whole new content
+    text: str | None = None  # for write: the text the call adds (None: the adapter can't tell)
+    replaced: str | None = None  # for write: the text it replaces (None: the whole file as it is now)
 
 
 @dataclass(frozen=True)
@@ -345,9 +351,41 @@ def _decide_note(action: Action, path: Path, contract: Contract, now: datetime) 
     return Decision(True, "a new memory note (append-only, reviewed by the person later)")
 
 
+def _current_text(path: str | None) -> str:
+    """What a file holds now, so an edit is judged only on what it adds."""
+    try:
+        return Path(path).read_text(encoding="utf-8", errors="replace") if path else ""
+    except OSError:
+        return ""
+
+
+def _check_style(action: Action) -> str | None:
+    """The text an allowed write or command would add must follow style.py."""
+    if action.effect == "run":
+        return style_problem(action.command or "")
+    if action.effect != "write":
+        return None
+    if action.text is None:
+        return ("The gate can't see the text this call writes, so it is denied. "
+                "Use a tool that shows the content (Write, Edit, a patch).")
+    replaced = action.replaced if action.replaced is not None else _current_text(action.path)
+    return style_problem(action.text, replaced)
+
+
 def decide(action: Action, contract: Contract | None, now: datetime, why_no_contract: str = "",
            effects_used: int = 0) -> Decision:
-    """The heart of the gate. Pure: same inputs, same decision."""
+    """The heart of the gate. Same inputs, same decision. The style check comes last
+    and can only take an allowed action away."""
+    decision = _decide(action, contract, now, why_no_contract, effects_used)
+    if decision.allowed:
+        problem = _check_style(action)
+        if problem:
+            return deny(problem)
+    return decision
+
+
+def _decide(action: Action, contract: Contract | None, now: datetime, why_no_contract: str = "",
+            effects_used: int = 0) -> Decision:
     if action.effect == NO_EFFECT:
         return Decision(True, "no effect on the world")
     if action.effect not in EFFECTS:

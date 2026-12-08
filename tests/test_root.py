@@ -64,7 +64,7 @@ class PlanningCommandsTest(RootTestCase):
 
 class SpecDraftsTest(RootTestCase):
     def write(self, relative):
-        return Action("write", "Write", path=str(self.project / relative), lines=10)
+        return Action("write", "Write", path=str(self.project / relative), lines=10, text="")
 
     def test_without_a_contract_the_agent_may_draft_a_spec(self):
         self.assertAllowed(self.write("specs/new-task.md"))

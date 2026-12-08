@@ -27,6 +27,28 @@ NETWORK_TOOLS = {"WebFetch", "WebSearch"}
 NO_EFFECT_TOOLS = {"TodoWrite", "AskUserQuestion", "ExitPlanMode", "EnterPlanMode", "ToolSearch", "Skill", "Agent", "Task"}
 
 
+def _strings(*values: object) -> str | None:
+    """The values joined, or None if any is not text (then the gate can't see what is written)."""
+    return "\n".join(values) if all(isinstance(v, str) for v in values) else None
+
+
+def written_text(tool: str, tool_input: dict) -> tuple[str | None, str | None]:
+    """The text a write tool adds and the text it replaces (None: the whole file as it is now)."""
+    if tool == "Write":
+        return _strings(tool_input.get("content")), None
+    if tool == "Edit":
+        return _strings(tool_input.get("new_string")), _strings(tool_input.get("old_string"))
+    if tool == "MultiEdit":
+        edits = tool_input.get("edits")
+        if not isinstance(edits, list) or not all(isinstance(e, dict) for e in edits):
+            return None, None
+        return (_strings(*(e.get("new_string") for e in edits)),
+                _strings(*(e.get("old_string") for e in edits)))
+    if tool == "NotebookEdit":
+        return _strings(tool_input.get("new_source", "")), None
+    return None, None
+
+
 def to_action(event: dict) -> Action:
     """Translate Claude Code's tool call into the gate's neutral Action."""
     tool = event.get("tool_name", "")
@@ -41,7 +63,9 @@ def to_action(event: dict) -> Action:
     if tool in WRITE_TOOLS:
         content = tool_input.get("content") if tool == "Write" else None  # only Write carries the whole file
         lines = len(content.splitlines()) if isinstance(content, str) else None
-        return Action("write", tool, path=absolute(tool_input.get(WRITE_TOOLS[tool])), lines=lines)
+        text, replaced = written_text(tool, tool_input)
+        return Action("write", tool, path=absolute(tool_input.get(WRITE_TOOLS[tool])), lines=lines,
+                      text=text, replaced=replaced)
     if tool == "Bash":
         return Action("run", tool, command=str(tool_input.get("command", "")), cwd=cwd)
     if tool in NETWORK_TOOLS or tool.startswith("mcp__"):

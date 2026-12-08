@@ -33,7 +33,7 @@ class MemoryTestCase(GateTestCase):
 
 class GateNotesTest(MemoryTestCase):
     def write(self, path, lines=3):
-        return Action("write", "Write", path=str(path), lines=lines)
+        return Action("write", "Write", path=str(path), lines=lines, text="")
 
     def test_a_new_short_note_is_allowed(self):
         self.activate()

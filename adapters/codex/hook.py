@@ -24,7 +24,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT))
 
-from adapters.apply_patch import patch_paths  # noqa: E402
+from adapters.apply_patch import patch_changes, patch_paths  # noqa: E402,F401
 from harness.gate import NO_EFFECT, Action, evaluate_all  # noqa: E402
 
 PATCH_TOOLS = {"apply_patch", "Edit", "Write"}
@@ -52,7 +52,8 @@ def to_actions(event: dict) -> list[Action]:
     if tool in PATCH_TOOLS:
         patch = tool_input.get("command") or tool_input.get("patch") or ""
         # No paths found means we can't tell what it touches: an empty list, which the gate denies.
-        return [Action("write", tool, path=str((Path(cwd) / p).expanduser())) for p in patch_paths(str(patch))]
+        return [Action("write", tool, path=str((Path(cwd) / p).expanduser()), text=added, replaced=removed)
+                for p, added, removed in patch_changes(str(patch))]
     if tool.startswith("mcp__"):
         return [Action("network", tool)]
     if tool in NO_EFFECT_TOOLS:
