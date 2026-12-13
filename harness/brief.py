@@ -16,7 +16,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from .contract import EFFECTS, Contract
-from .gate import COMMIT_FORMAT
+from .gate import COMMIT_FORMAT, DEACTIVATE
 from .push import NIGHT_BRANCH_PREFIX, PR_FORM, PUSH_FORM
 from .memory import brief_lines
 from .state import HARNESS_CODE, drafts_dir
@@ -85,6 +85,9 @@ def rules(contract: Contract) -> list[str]:
     lines += push_rules(contract)
     if contract.mode == "night":
         lines.append("You may not edit agent instructions (CLAUDE.md, AGENTS.md, .claude/).")
+    else:
+        lines.append(f"When the whole contract is done, commit everything, run 'cd {HARNESS_CODE} && python3 -m harness "
+                     f"check', and once every check passes end the contract with 'cd {HARNESS_CODE} && {DEACTIVATE}'.")
     lines.append("If the gate denies something, do not look for another way to do it: "
                  "skip that part and say so to the person.")
     return lines

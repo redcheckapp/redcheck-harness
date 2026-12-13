@@ -21,6 +21,7 @@ model ──asks──► agent (Claude Code / Codex / OpenCode) ──hook─�
 - **Commands are read like the shell reads them.** Operators outside quotes, `$` and backticks are denied. Git commands that print file contents must name their files.
 - **Commits follow `type: what changed`** (`feat`, `fix`, `docs`, `test`, `refactor`, `chore`…). The gate denies any other commit message.
 - **Commits on the agent's own branch don't ask.** The gate normally only takes power away: what it allows still goes through the agent's own permission prompts. The one exception is a commit the contract grants, on a branch that isn't the main line (`main`, `master`, the remote's default; at night only `agent/...`). The gate marks it *unattended* and the adapter lets it run without asking, since a commit stays local and the person already approved it with the contract. On the main line, or if git can't tell the branch, the person is asked as before. So far only the Claude Code adapter uses it.
+- **The agent ends a finished contract.** By day, once everything is committed and `python3 -m harness check` passed every postcondition on that commit, the agent may run `python3 -m harness deactivate` (from the harness folder), also without asking: it only takes power away. Before that, only the person can. At night the night loop ends its own contract.
 - **No typographic tells.** Agents never add arrows (`→`), long dashes (`—`, `–`), emojis or quotes other than plain `"` (`«»`, `“”`) to anything they write: files, commit messages, pull requests. Only what a call adds counts, so a file that already has them can still be edited. In prose (Markdown and text files, commit messages, pull requests) colons are rationed rather than banned; each text may add one `label: explanation` colon, plus one more for each `;` it adds, outside code. Adapters hand the gate the text each write adds; a write whose text it can't see is denied.
 - **The agent is told the contract.** When a session starts, a second hook gives the agent a summary of the active contract, so it plans inside the rules instead of learning them one denial at a time. It only informs: the gate still decides.
 - **Memory between sessions.** Agents can leave notes for the next agent, append-only: a new file of at most 150 lines in an inbox outside the repo, never a change to an existing one. `review` offers to open a short PR adding them to the repo's `agent-notes/`; what you merge is what agents read as reviewed.
@@ -102,7 +103,7 @@ python3 -m harness check                         # day: run the postconditions o
 python3 -m harness night plan.json               # night: work through a plan unattended
 python3 -m harness review                        # morning: merge, delete or skip each night branch, then the notes PR
 python3 -m harness evidence C-0001               # verify and summarise the evidence log
-python3 -m harness deactivate                    # back to read-only
+python3 -m harness deactivate                    # back to read-only (the agent may too, once check passed on its last commit)
 ```
 
 Examples in `examples/`: a day contract, a night contract and a night plan.

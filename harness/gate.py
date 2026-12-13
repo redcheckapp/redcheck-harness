@@ -21,8 +21,12 @@ Rules:
   hotfix contract, on a commit the harness checked.
 - An allowed commit on the agent's own branch (never the main line) is marked
   unattended: the person approved it with the contract, so the adapter may run
-  it without asking again. It is the only thing the gate ever lets skip the
-  agent's own permission prompts; everything else it can only take away.
+  it without asking again.
+- When a day contract's work is finished (everything committed, every
+  postcondition passed on that commit), the agent may end it with
+  `python3 -m harness deactivate`, also unattended: it only takes power away.
+  These two are the only things the gate lets skip the agent's own permission
+  prompts; everything else it can only take away.
 - Agents never add arrows, long dashes, emojis or typographic quotes to any
   text, file or command, nor 'label: explanation' colons to prose (see style.py). A write whose text the adapter can't
   show is denied.
@@ -43,7 +47,7 @@ from pathlib import Path, PurePosixPath
 from . import evidence
 from .contract import AGENT_INSTRUCTION_FILES, EFFECTS, Contract, ContractError, load_contract
 from .memory import MAX_NOTE_LINES, NOTES_FOLDER, is_note_path, memory_dir
-from .push import check_pr, check_push, on_own_branch
+from .push import check_pr, check_push, on_own_branch, unfinished
 from .state import HARNESS_CODE, active_contract_path, drafts_dir, state_dir
 from .style import PROSE_SUFFIXES, colon_problem, style_problem
 
@@ -148,6 +152,7 @@ CD_THEN = re.compile(r"^cd\s+([A-Za-z0-9._/-]+)\s*&&\s*(\S.*)$")
 # What a person plans with, by talking to the agent. None of these grants anything: `activate`
 # is not here, and it refuses without an interactive terminal anyway. `check` runs the
 # postconditions the person approved and records the commit they passed on (see push.py).
+DEACTIVATE = "python3 -m harness deactivate"
 HARNESS_PLANNING = re.compile(r"^python3 -m harness (spec|draft|validate|drafts|status|evidence|check)( .*)?$")
 
 
@@ -174,6 +179,21 @@ def _harness_planning(action: Action) -> Decision | None:
     if hazard:
         return deny(hazard)
     return Decision(True, "a harness planning command (spec, draft, validate...): it grants nothing")
+
+
+def _closing(action: Action, contract: Contract | None) -> Decision | None:
+    """Ending a finished day contract, from the harness folder. Deactivating only takes power away,
+    but the person should find the work done when it happens, so the gate asks for the proof."""
+    if (action.command or "").strip() != DEACTIVATE or Path(action.cwd or ".").resolve() != HARNESS_CODE:
+        return None
+    if contract is None:
+        return None  # nothing to end: judged like any other command without a contract
+    if contract.mode == "night":
+        return deny("At night the night loop ends the contract, not the agent.")
+    problem = unfinished(contract)
+    if problem:
+        return deny(f"{contract.id} can only be ended once its work is finished. {problem}")
+    return Decision(True, f"{contract.id} is finished: everything committed and every check passed", unattended=True)
 
 
 def _is_spec_draft(path: Path, contract: Contract | None) -> bool:
@@ -445,7 +465,7 @@ def _decide(action: Action, contract: Contract | None, now: datetime, why_no_con
         return Decision(True, "reading is allowed")
 
     if action.effect == "run":
-        planning = _harness_planning(action)
+        planning = _harness_planning(action) or _closing(action, contract)
         if planning:
             return planning
 

@@ -22,6 +22,10 @@ Committing needs no push rules: a commit stays local. But a commit the gate allo
 on the agent's own branch (never the main line; at night, only agent/...) is marked
 unattended, so adapters can let it run without asking the person (see gate.py).
 
+Ending a contract asks for the same proof: a day contract's work is finished, and
+the agent may deactivate it, once everything is committed and every postcondition
+passed on that commit.
+
 This is the only part of the gate that asks git about the repo. If git can't
 answer, the push is denied, and a commit is not marked unattended.
 """
@@ -87,6 +91,29 @@ def last_checked_commit(contract: Contract) -> dict[str, str | None]:
     return latest
 
 
+def unchecked(contract: Contract, commit: str) -> list[str]:
+    """The postconditions whose latest run did not pass on this exact commit."""
+    checked = last_checked_commit(contract)
+    return [p.id for p in contract.postconditions if checked.get(p.id) != commit]
+
+
+def unfinished(contract: Contract) -> str | None:
+    """Why the contract's work is not finished yet, or None: everything committed, and every
+    postcondition passed on that commit. The same proof a hotfix needs, asked of the root's HEAD."""
+    root = Path(contract.scope.root)
+    head = _git(root, "rev-parse", "--verify", "HEAD")
+    status = _git(root, "status", "--porcelain")
+    if head is None or status is None:
+        return f"The gate can't ask git about {root}, so it can't tell the work is finished."
+    if status:
+        return "There are uncommitted changes. Commit everything first, then run 'python3 -m harness check'."
+    missing = unchecked(contract, head)
+    if missing:
+        return (f"Run 'python3 -m harness check' from the harness folder on this commit ({head[:12]}) first; "
+                f"not yet passed on it: {', '.join(missing)}.")
+    return None
+
+
 def changed_tests(cwd: Path, upstream: str, commit: str) -> list[str]:
     """Existing test files the push would change or delete. Adding tests is fine."""
     out = _git(cwd, "diff", "--name-status", "--no-renames", upstream, commit)
@@ -110,8 +137,7 @@ def _hotfix(cwd: Path, remote: str, branch: str, contract: Contract) -> str | No
         return f"The gate can't find both the local {branch} and {remote}/{branch} to compare. Fetch first."
     if _git(cwd, "merge-base", "--is-ancestor", upstream, commit) is None:
         return f"Local {branch} does not build on {remote}/{branch}; pushing it would need a force. Never force the main line."
-    checked = last_checked_commit(contract)
-    missing = [p.id for p in contract.postconditions if checked.get(p.id) != commit]
+    missing = unchecked(contract, commit)
     if missing:
         return (f"Before pushing {branch}, the harness must check this exact commit ({commit[:12]}): commit everything, "
                 f"then run 'python3 -m harness check' from the harness folder. Not yet passed on it: {', '.join(missing)}.")

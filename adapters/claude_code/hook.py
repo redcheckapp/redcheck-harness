@@ -3,9 +3,10 @@
 Claude Code sends the tool call as JSON on stdin. If the gate denies it, we
 answer with a "deny" decision and its reason, which the model reads. If the gate
 allows it we answer nothing, so Claude Code's own permission rules still apply:
-the gate takes power away, it doesn't add it. One exception: a commit the gate
-marks unattended (allowed, on the agent's own branch, never main) is answered
-"allow", so the person isn't asked for every commit the contract already grants.
+the gate takes power away, it doesn't add it. The exception is what the gate
+marks unattended (a commit on the agent's own branch, never main; deactivating a
+finished contract): it is answered "allow", so the person isn't asked again for
+what the contract already grants.
 Claude Code's deny rules still win over that answer.
 
 Registered in a project's .claude/settings.json; see README.md next to this file.

@@ -287,3 +287,57 @@ def run_hook(event):
     with at_now, mock.patch("sys.stdin", io.StringIO(json.dumps(event))), redirect_stdout(out):
         hook.main()
     return out.getvalue().strip()
+
+
+class FinishedContractTest(PushTestCase):
+    """A day contract whose work is finished may be ended by the agent; before that, only by the person."""
+
+    def setUp(self):
+        super().setUp()
+        self.grant()
+        self.commit("src/fix.py", "fixed = True\n")
+
+    def deactivate(self):
+        from harness.state import HARNESS_CODE
+        return Action("run", "Bash", command="python3 -m harness deactivate", cwd=str(HARNESS_CODE))
+
+    def test_only_after_every_check_passed_on_the_last_commit(self):
+        self.assertDenied(self.deactivate(), "not yet passed on it: tests-pass")
+        run_postconditions(load_contract(active_contract_path(), NOW), NOW)
+        decision = evaluate(self.deactivate(), NOW)
+        self.assertTrue(decision.allowed, decision.reason)
+        self.assertTrue(decision.unattended)
+
+    def test_new_work_needs_a_new_check(self):
+        run_postconditions(load_contract(active_contract_path(), NOW), NOW)
+        self.commit("src/more.py", "more = True\n")
+        self.assertDenied(self.deactivate(), "not yet passed on it")
+
+    def test_uncommitted_changes_mean_not_finished(self):
+        run_postconditions(load_contract(active_contract_path(), NOW), NOW)
+        (self.project / "src" / "fix.py").write_text("changed\n", encoding="utf-8")
+        self.assertDenied(self.deactivate(), "uncommitted changes")
+
+    def test_even_with_the_budget_spent(self):
+        run_postconditions(load_contract(active_contract_path(), NOW), NOW)
+        def spent(data):
+            data["limits"]["max_effects"] = 1
+            data["postconditions"] = CHECKS
+        self.activate(spent)
+        evaluate(Action("run", "Bash", command="git status", cwd=str(self.project)), NOW)
+        run_postconditions(load_contract(active_contract_path(), NOW), NOW)
+        self.assertAllowed(self.deactivate())
+
+    def test_not_at_night_nor_without_a_contract(self):
+        self.grant(example="contract-night.json")
+        self.assertDenied(self.deactivate(), "night loop", NIGHT)
+        quietly(cli.deactivate)
+        self.assertDenied(self.deactivate(), "Only reading")
+
+    def test_only_the_exact_command_from_the_harness_folder(self):
+        run_postconditions(load_contract(active_contract_path(), NOW), NOW)
+        self.assertDenied(Action("run", "Bash", command="python3 -m harness deactivate",
+                                 cwd=str(self.project)), "not one of")
+
+    def test_the_brief_says_how_to_end_it(self):
+        self.assertIn("python3 -m harness deactivate", brief(load_contract(active_contract_path(), NOW), "", NOW))
