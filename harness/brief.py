@@ -26,12 +26,18 @@ GATE_INTRO = ("A gate outside you checks every tool call against the contract be
               "with a reason.")
 
 
+SPEC_SHA = (f"A contract's spec_sha256 comes from 'cd {HARNESS_CODE} && python3 -m harness spec <path>', with the "
+            "spec's path relative to the harness folder (for example ../<repo>/specs/<name>.md). It checks the spec "
+            "and prints its sha256, with or without a contract; don't compute the hash any other way.")
+
+
 PLANNING = [
     "You can plan the work with the person: draft a spec as <repo>/specs/<name>.md (sections Context, Requirements, "
     "Acceptance criteria as a | Id | Check | How | table of `<command>` exits 0, Out of scope), check it with "
     f"'cd {HARNESS_CODE} && python3 -m harness spec <path>', and write a contract draft from it with "
     f"'cd {HARNESS_CODE} && python3 -m harness draft <path> [night]', which leaves scope.write for you to agree "
     "with the person.",
+    SPEC_SHA,
     "The person commits the spec and activates the contract in their own terminal. You can never activate it.",
     STYLE_RULE,
     COLON_RULE,
@@ -116,6 +122,7 @@ def brief(contract: Contract | None, why_no_contract: str, now: datetime, effect
         f"{timing} Budget: {left} of {contract.limits.max_effects} effects left (writes and commands; reads are free).",
         "When the budget or the time runs out, stop and report what is done. If more is needed, write the next "
         f"version of the contract as a draft in {drafts_dir()}/ for the person to review.",
+        SPEC_SHA,
         *brief_lines(contract.scope.root),
         "This is the contract as of the start of the session. If the person changes it, the gate's answers win.",
     ])

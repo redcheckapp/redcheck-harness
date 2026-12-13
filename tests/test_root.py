@@ -56,6 +56,12 @@ class PlanningCommandsTest(RootTestCase):
             self.assertAllowed(self.run_from(command, HARNESS_CODE))
         self.assertAllowed(self.run_from(f"cd {HARNESS_CODE} && python3 -m harness drafts", self.workspace))
 
+    def test_the_spec_hash_with_a_contract_too(self):
+        self.activate()
+        self.assertAllowed(self.run_from("python3 -m harness spec ../project/specs/x.md", HARNESS_CODE))
+        self.assertAllowed(self.run_from(f"cd {HARNESS_CODE} && python3 -m harness spec ../project/specs/x.md",
+                                         self.workspace))
+
     def test_never_activate_and_only_from_the_harness_folder(self):
         self.assertDenied(self.run_from("python3 -m harness activate x.json", HARNESS_CODE), "Only reading")
         self.assertDenied(self.run_from("python3 -m harness status", self.project), "Only reading")

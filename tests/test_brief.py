@@ -35,6 +35,11 @@ class BriefTest(GateTestCase):
         self.assertIn("170 of 200 effects left", text)
         self.assertIn("You may not push", text)
 
+    def test_it_says_where_a_specs_sha256_comes_from(self):
+        for text in (brief(None, "there is no active contract", NOW), brief(self.contract(), "", NOW)):
+            self.assertIn("python3 -m harness spec <path>", text)
+            self.assertIn("prints its sha256, with or without a contract", text)
+
     def test_it_says_when_the_window_has_not_opened(self):
         early = datetime(2030, 1, 7, 6, 0, tzinfo=timezone.utc)
         text = brief(self.contract(), "", early)

@@ -42,7 +42,7 @@ workspace/               ← python3 -m harness connect ..
 
 `connect` edits that repo's `.claude/settings.local.json` (gitignored), keeping what's already there: it adds the gate (`PreToolUse`) and the contract brief (`SessionStart`) hooks, lets sessions reach the memory inbox, and sets the model to Opus unless you chose one. Run it again after updating the harness. From then on:
 
-- Open the agent at the **workspace root** and talk to it from there. Without a contract it can plan with you: draft specs in `<repo>/specs/`, check them and write contract drafts. With one, it works in the contract's repo, running commands as `cd <repo> && <command>` (the only `&&` the gate accepts). Opening it inside a repo works too.
+- Open the agent at the **workspace root** and talk to it from there. Without a contract it can plan with you: draft specs in `<repo>/specs/`, check them (`python3 -m harness spec ../<repo>/specs/<name>.md` also prints the sha256 a contract needs, with or without a contract) and write contract drafts. With one, it works in the contract's repo, running commands as `cd <repo> && <command>` (the only `&&` the gate accepts). Opening it inside a repo works too.
 - Work on the harness itself in a session opened in `redcheck-harness/`, which is not connected: the gate never lets an agent change the harness's code.
 - Restart sessions that were already open, since Claude Code loads hooks at startup.
 - Without an active contract the agent can only read. Contracts and evidence live in `~/.redcheck-harness/` (set `REDCHECK_HARNESS_HOME` to move it).
