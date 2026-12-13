@@ -19,6 +19,10 @@ Rules:
   notes in the repo (see memory.py).
 - Pushes follow push.py: own branches only; the main line only for a
   hotfix contract, on a commit the harness checked.
+- An allowed commit on the agent's own branch (never the main line) is marked
+  unattended: the person approved it with the contract, so the adapter may run
+  it without asking again. It is the only thing the gate ever lets skip the
+  agent's own permission prompts; everything else it can only take away.
 - Agents never add arrows, long dashes, emojis or typographic quotes to any
   text, file or command, nor 'label: explanation' colons to prose (see style.py). A write whose text the adapter can't
   show is denied.
@@ -39,7 +43,7 @@ from pathlib import Path, PurePosixPath
 from . import evidence
 from .contract import AGENT_INSTRUCTION_FILES, EFFECTS, Contract, ContractError, load_contract
 from .memory import MAX_NOTE_LINES, NOTES_FOLDER, is_note_path, memory_dir
-from .push import check_pr, check_push
+from .push import check_pr, check_push, on_own_branch
 from .state import HARNESS_CODE, active_contract_path, drafts_dir, state_dir
 from .style import PROSE_SUFFIXES, colon_problem, style_problem
 
@@ -76,6 +80,7 @@ class Action:
 class Decision:
     allowed: bool
     reason: str
+    unattended: bool = False  # allowed, and the adapter may run it without asking the person (see _unattended)
 
 
 def load_active_contract(now: datetime) -> tuple[Contract | None, str]:
@@ -490,7 +495,19 @@ def _decide(action: Action, contract: Contract | None, now: datetime, why_no_con
         return deny(f"{contract.id} has spent its whole budget ({contract.limits.max_effects} effects). Stop here, "
                     f"report what is done, and write the next version as a draft in {drafts_dir()}/ if more is needed.")
 
-    return Decision(True, f"within {contract.id} ({effects_used + 1}/{contract.limits.max_effects} effects)")
+    unattended = action.effect == "run" and _unattended(action, contract)
+    return Decision(True, f"within {contract.id} ({effects_used + 1}/{contract.limits.max_effects} effects)"
+                    + (", a commit on the agent's own branch" if unattended else ""), unattended)
+
+
+def _unattended(action: Action, contract: Contract) -> bool:
+    """An allowed commit on the agent's own branch. Commits stay local and the contract already
+    granted them, so asking the person each time adds nothing; on the main line they still decide."""
+    try:
+        words = shlex.split(action.command or "")
+    except ValueError:
+        return False
+    return words[:2] == ["git", "commit"] and on_own_branch(Path(action.cwd or ".").resolve(), contract)
 
 
 def evaluate(action: Action, now: datetime | None = None) -> Decision:

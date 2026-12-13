@@ -3,7 +3,10 @@
 Claude Code sends the tool call as JSON on stdin. If the gate denies it, we
 answer with a "deny" decision and its reason, which the model reads. If the gate
 allows it we answer nothing, so Claude Code's own permission rules still apply:
-the gate can only take power away, never add it.
+the gate takes power away, it doesn't add it. One exception: a commit the gate
+marks unattended (allowed, on the agent's own branch, never main) is answered
+"allow", so the person isn't asked for every commit the contract already grants.
+Claude Code's deny rules still win over that answer.
 
 Registered in a project's .claude/settings.json; see README.md next to this file.
 """
@@ -85,12 +88,24 @@ def deny_output(reason: str) -> str:
     })
 
 
+def allow_output(reason: str) -> str:
+    return json.dumps({
+        "hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "allow",
+            "permissionDecisionReason": f"[redcheck-harness] {reason}",
+        }
+    })
+
+
 def main() -> int:
     try:
         event = json.load(sys.stdin)
         decision = evaluate(to_action(event))
         if not decision.allowed:
             print(deny_output(decision.reason))
+        elif decision.unattended:
+            print(allow_output(decision.reason))
     except Exception as exc:  # fail closed: if the gate breaks, nothing passes
         print(deny_output(f"The gate failed ({type(exc).__name__}: {exc}), so the action is denied."))
     return 0

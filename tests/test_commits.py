@@ -31,3 +31,4 @@ class CommitFormatTest(GateTestCase):
     def test_the_brief_states_the_format(self):
         text = brief(load_contract(active_contract_path(), NOW), "", NOW)
         self.assertIn("Commit messages follow 'type: what changed'", text)
+        self.assertIn("commits there run without asking", text)

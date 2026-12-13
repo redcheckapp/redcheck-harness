@@ -2,7 +2,7 @@
 
 Two hooks:
 
-- `hook.py` is a `PreToolUse` hook: Claude Code runs it before every tool call, and it asks the gate (`harness/gate.py`) whether the call fits the active contract.
+- `hook.py` is a `PreToolUse` hook: Claude Code runs it before every tool call, and it asks the gate (`harness/gate.py`) whether the call fits the active contract. It answers `deny` with the gate's reason, or nothing, so Claude Code's own permissions still apply. The one exception is a commit the gate marks unattended (on the agent's own branch, never main), which it answers `allow` so you aren't asked for it.
 - `session_start.py` is a `SessionStart` hook: when a session starts, resumes, is cleared or compacted, it adds a summary of the active contract (`harness/brief.py`) to what the model reads first. It only informs; if the contract changes mid-session, the gate's answers win.
 
 ## Connect it to a project

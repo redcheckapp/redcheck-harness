@@ -18,8 +18,12 @@ With 'gh pr create' too, the agent opens a pull request from the branch it pushe
 on this repo: --repo and --head are denied, so it can't open one elsewhere or for
 someone else's branch. A pull request asks a person to merge; it changes no branch.
 
+Committing needs no push rules: a commit stays local. But a commit the gate allows
+on the agent's own branch (never the main line; at night, only agent/...) is marked
+unattended, so adapters can let it run without asking the person (see gate.py).
+
 This is the only part of the gate that asks git about the repo. If git can't
-answer, the push is denied.
+answer, the push is denied, and a commit is not marked unattended.
 """
 
 from __future__ import annotations
@@ -59,6 +63,19 @@ def _main_line(cwd: Path, remote: str) -> set[str]:
     if default and "/" in default:
         names.add(default.split("/", 1)[1])
     return names
+
+
+def on_own_branch(cwd: Path, contract: Contract) -> bool:
+    """Whether a commit here lands on the agent's own branch: never the main line of any remote
+    (and at night, only agent/...). Detached HEAD, or git not answering, counts as no."""
+    branch = _git(cwd, "symbolic-ref", "--quiet", "--short", "HEAD")
+    remotes = _git(cwd, "remote")
+    if not branch or remotes is None:
+        return False
+    main_line = set(MAIN_LINE).union(*(_main_line(cwd, remote) for remote in remotes.split()))
+    if branch in main_line:
+        return False
+    return contract.mode != "night" or branch.startswith(NIGHT_BRANCH_PREFIX)
 
 
 def last_checked_commit(contract: Contract) -> dict[str, str | None]:

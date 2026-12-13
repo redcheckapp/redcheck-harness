@@ -1,14 +1,19 @@
 """Pushing: agents publish their own branches; main only for a hotfix the harness checked."""
 
+import io
+import json
 import subprocess
+from contextlib import redirect_stdout
 from datetime import datetime, timezone
+from unittest import mock
 
+from adapters.claude_code import hook
 from harness import __main__ as cli
 from harness.brief import brief
 from harness.checks import run_postconditions
 from harness.contract import load_contract
 from harness.draft import make_draft
-from harness.gate import Action, active_contract_path
+from harness.gate import Action, active_contract_path, evaluate
 from harness.spec import load_spec
 from tests.specs import write_spec
 from tests.test_gate import NOW, GateTestCase
@@ -210,3 +215,75 @@ class DraftPushTest(PushTestCase):
         code, out = quietly(cli.draft, str(self.project / "specs" / "hotfix.md"), "hotfix")
         self.assertEqual(code, 0, out)
         self.assertIn("whole test suite", out)
+
+
+class UnattendedCommitTest(PushTestCase):
+    """An allowed commit on the agent's own branch runs without asking; on the main line the person still decides."""
+
+    def setUp(self):
+        super().setUp()
+        self.grant()
+
+    def commit_action(self, cwd=None):
+        return Action("run", "Bash", command='git commit -m "feat: add badge"', cwd=str(cwd or self.project))
+
+    def unattended(self, action, now=NOW):
+        decision = evaluate(action, now)
+        self.assertTrue(decision.allowed, decision.reason)
+        return decision.unattended
+
+    def test_a_commit_on_its_own_branch_is_unattended(self):
+        self.git("switch", "-q", "-c", "feat/badge")
+        self.assertTrue(self.unattended(self.commit_action()))
+
+    def test_from_the_workspace_root_too(self):
+        self.git("switch", "-q", "-c", "feat/badge")
+        action = Action("run", "Bash", command=f'cd {self.project.name} && git commit -m "feat: add badge"',
+                        cwd=str(self.project.parent))
+        self.assertTrue(self.unattended(action))
+
+    def test_on_the_main_line_the_person_is_asked(self):
+        self.assertFalse(self.unattended(self.commit_action()))
+        self.git("switch", "-q", "-c", "trunk")
+        self.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
+        self.assertFalse(self.unattended(self.commit_action()))
+
+    def test_a_detached_head_is_asked(self):
+        self.git("switch", "-q", "--detach")
+        self.assertFalse(self.unattended(self.commit_action()))
+
+    def test_only_commits(self):
+        self.git("switch", "-q", "-c", "feat/badge")
+        self.assertFalse(self.unattended(Action("run", "Bash", command="git add tests/test_a.py", cwd=str(self.project))))
+        self.assertFalse(self.unattended(self.push("-u origin feat/badge")))
+
+    def test_a_denied_commit_stays_denied(self):
+        self.git("switch", "-q", "-c", "feat/badge")
+        decision = evaluate(Action("run", "Bash", command='git commit -m "wip"', cwd=str(self.project)), NOW)
+        self.assertFalse(decision.allowed)
+        self.assertFalse(decision.unattended)
+
+    def test_at_night_only_agent_branches(self):
+        self.grant(example="contract-night.json")
+        self.git("switch", "-q", "-c", "feat/badge")
+        self.assertFalse(self.unattended(self.commit_action(), NIGHT))
+        self.git("switch", "-q", "-c", "agent/night-2030-01-07-t1")
+        self.assertTrue(self.unattended(self.commit_action(), NIGHT))
+
+    def test_the_claude_code_hook_answers_allow(self):
+        self.git("switch", "-q", "-c", "feat/badge")
+        event = {"tool_name": "Bash", "cwd": str(self.project),
+                 "tool_input": {"command": 'git commit -m "feat: add badge"'}}
+        answer = json.loads(run_hook(event))["hookSpecificOutput"]
+        self.assertEqual(answer["permissionDecision"], "allow")
+        self.git("switch", "-q", "main")
+        self.assertEqual(run_hook(event), "")
+
+
+def run_hook(event):
+    """The Claude Code hook's answer to one tool call."""
+    out = io.StringIO()
+    at_now = mock.patch.object(hook, "evaluate", lambda action: evaluate(action, NOW))
+    with at_now, mock.patch("sys.stdin", io.StringIO(json.dumps(event))), redirect_stdout(out):
+        hook.main()
+    return out.getvalue().strip()

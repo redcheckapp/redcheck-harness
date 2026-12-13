@@ -75,6 +75,8 @@ def rules(contract: Contract) -> list[str]:
         lines.append("You may not run commands.")
     if any(c.split()[:2] == ["git", "commit"] for c in contract.authority.commands):
         lines.append(COMMIT_FORMAT)
+        lines.append("Work on your own branch, never main: commits there run without asking the person; "
+                     "on the main line the person is asked each time.")
     lines += [STYLE_RULE, COLON_RULE]
     lines.append("Git commands that print file contents (diff, show, log -p, grep) must name the files after '--'; "
                  "use --name-only to list them first.")
